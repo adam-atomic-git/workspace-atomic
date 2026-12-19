@@ -28,7 +28,7 @@ It never touches shared folders (found automatically), photo, music or mail libr
 As a Claude Code plugin:
 
 ```
-/plugin marketplace add <this repository>
+/plugin marketplace add adam-atomic-git/workspace-atomic
 /plugin install workspace-atomic@workspace-atomic-marketplace
 ```
 
@@ -86,7 +86,7 @@ Il ne touche jamais aux dossiers partagés (repérés tout seul), aux bibliothè
 En plugin Claude Code :
 
 ```
-/plugin marketplace add <ce dépôt>
+/plugin marketplace add adam-atomic-git/workspace-atomic
 /plugin install workspace-atomic@workspace-atomic-marketplace
 ```
 

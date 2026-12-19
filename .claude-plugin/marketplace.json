@@ -1,7 +1,11 @@
 {
   "name": "workspace-atomic-marketplace",
-  "owner": { "name": "workspace-atomic" },
-  "metadata": { "description": "Memory and workspace skill plugin." },
+  "owner": {
+    "name": "adam-atomic-git"
+  },
+  "metadata": {
+    "description": "Memory and workspace skill plugin."
+  },
   "plugins": [
     {
       "name": "workspace-atomic",
