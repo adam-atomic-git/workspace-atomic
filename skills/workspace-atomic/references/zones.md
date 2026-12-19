@@ -27,7 +27,8 @@ Sources and dates: [facts.md](facts.md).
 ## Codex
 - Global `~/.codex/AGENTS.override.md`, else `AGENTS.md`.
 - Every `AGENTS.md` from the git root down to the current folder, read at start, closest wins; 32 KiB in total by default.
-- Claude reads `AGENTS.md` only without a `CLAUDE.md`; a shared project: `CLAUDE.md` = `@AGENTS.md` + Claude-only lines.
+- Claude reads `AGENTS.md` only without a `CLAUDE.md`; a shared project: `CLAUDE.md` = `@AGENTS.md` + Claude-only lines, in the same folder.
+- A family `AGENTS.md` above the git root is not read by Codex; an `@import` from outside the started folder may be skipped by Claude: family rules = plain text in the parent `CLAUDE.md`, copied into each `AGENTS.md` for Codex.
 
 ## The ladder
 Climb only when the need is real.

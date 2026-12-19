@@ -202,6 +202,18 @@ class FakeHome(unittest.TestCase):
 
 
     # v0.2: everything that must not break or move
+    def test_audit_index_below_root(self):
+        # audit run on the home folder: INDEX.md sits in the projects folder, not at the root
+        r = self.root
+        for n in ("A", "B"):
+            write(f"{r}/Projets/{n}/CLAUDE.md", f"# {n}\n")
+            write(f"{r}/Projets/{n}/PROGRESS.md", "- [ ] open\n")
+        code, out = run(AUDIT, r)
+        self.assertIn("INDEX.md missing", out)
+        write(f"{r}/Projets/INDEX.md", "| [A](A/CLAUDE.md) | [B](B/CLAUDE.md) |")
+        code, out = run(AUDIT, r)
+        self.assertNotIn("INDEX.md missing", out)
+
     def test_app_and_sensitive_folders(self):
         h, r = self.home, self.root
         write(f"{h}/Documents/Zoom/rec.mp4", "v")

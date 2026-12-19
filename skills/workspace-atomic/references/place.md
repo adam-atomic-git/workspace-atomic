@@ -19,4 +19,6 @@ Ask the questions in order. The first "yes" gives the place.
 
 Same rule in two places (two clients, three projects): move it up one level, to the family or the global file, and remove the copies.
 Then write it there right away (the person asked for it to be remembered) and say where in one sentence.
+Personal is no reason to skip: these notes are theirs. Only row 0 stays out.
+A list may live in another project: find it (`INDEX.md`, or `grep -rl` in the projects folder) and write there, even if Claude was started elsewhere.
 None of the above: it probably does not need to be written. Ask the person.

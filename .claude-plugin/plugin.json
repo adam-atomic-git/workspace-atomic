@@ -1,6 +1,6 @@
 {
   "name": "workspace-atomic",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Keeps what Claude reads short and in its place: a memory card per project (CLAUDE.md, PROGRESS.md), where each rule goes, an audit of sizes and duplicates, a recipe to restructure files grown too big, hook specs, and on a Mac a folder tidy with undo.",
   "license": "MIT",
   "keywords": [

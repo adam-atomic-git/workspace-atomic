@@ -7,7 +7,7 @@ The alarm is a ceiling, not a goal: a file well under it is never "filled up".
 ## Before: measure and protect
 1. Audit projects and config together: `python3 scripts/audit.py <projects folder> --config ~/.claude` (or `$CLAUDE_CONFIG_DIR`); find the projects folder yourself (`ls ~`, an `INDEX.md`), even when only the config was named. Note sizes and the estimated tokens at every start: that is "before".
 2. Who reads this file? `grep -rl "<file name>"` in hooks, scripts, `settings.json`, other notes. A hook may inject one of its sections, another tool may read it through a link (Codex reads `AGENTS.md`, often a link to `CLAUDE.md`): those lines stay, or the reader changes in the same step.
-3. Copy every file you will touch, outside git, to `<folder>/.workspace-atomic/backup-YYYY-MM-DD/` (dashes: a slash would make subfolders) (files in git: git keeps them).
+3. Copy every file you will touch, outside git, to `<folder>/.workspace-atomic/backup-YYYY-MM-DD/` (dashes: a slash would make subfolders) (files in git: git keeps them). A secret in a copy (key, password): replace its value with `[removed]` there too and say so; otherwise the backup keeps what you took out.
 
 ## The 5 steps, in this order
 Stop as soon as the file is under its alarm; finish the step you are in.
@@ -15,11 +15,12 @@ Stop as soon as the file is under its alarm; finish the step you are in.
 2. **Merge**: the same idea in two lines or two files becomes one; elsewhere a one-line link. Two skills doing the same job: one skill.
 3. **Move down a rung**, from read often to read on demand:
    - procedure in several steps → a skill (its description is the only cost at start);
+   - list that keeps growing (invoices, applications, posts) → `ref/<List>.md`, one dated line per entry, never `PROGRESS.md` ([place.md](place.md) row 9);
    - long and read now and then → `ref/<name>.md` or `references/`, plus one line saying when to read it;
    - only for some files → `.claude/rules/<name>.md` with `paths:`;
    - must happen every time, no exception → a hook (the rule can then shrink to one line);
    - detail inside `SKILL.md` → its `references/`.
-4. **Split by level**: each line to the level it is true for; projects found in step 1, never ask where they are. Global `CLAUDE.md`: only what is true for every project. One project → its `CLAUDE.md`. A whole kind of work (all clients) → that folder's `CLAUDE.md`. Where we are → `PROGRESS.md`. Use the questions of [place.md](place.md).
+4. **Split by level**: each line to the level it is true for; projects found in step 1, never ask where they are. Global `CLAUDE.md`: only what is true for every project. One project → its `CLAUDE.md`. A whole kind of work (all clients) → that folder's `CLAUDE.md`, as plain text: never `@AGENTS.md` there, never a family `AGENTS.md` (Codex reads none above the git root; Claude may skip an import from above the folder it started in). Projects used with Codex: copy the family rules into each project's `AGENTS.md`. Where we are → `PROGRESS.md`. Use the questions of [place.md](place.md). A list moved to `ref/`: `INDEX.md` names it, and the global `CLAUDE.md` gets the line on lists of [memory.md](memory.md) step 4 (without it, a new conversation elsewhere skips the entry).
 5. **Shorten last**: same meaning, fewer words. Never drop a reason ("because…") or a number to save bytes.
 
 ## Skills

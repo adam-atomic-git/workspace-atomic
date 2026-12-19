@@ -5,7 +5,7 @@
      This comment is removed before Claude reads the file: free space for humans. -->
 
 - **Purpose**: {{purpose}}
-- **Status**: {{status}}
+- **Status**: {{one word: active, paused, done; details in PROGRESS.md}}
 - **Read also**: `PROGRESS.md` (where we are, open tasks)
 
 ## Rules and decisions

@@ -311,8 +311,17 @@ def audit(root, cdir=None):
             if n:
                 warn(f"{rel}: auto memory has {n} lines ({mem}); review it: move what is stable "
                      "into CLAUDE.md or PROGRESS.md, then remove it there")
-    if len([d for d in projects if d != root]) > 1 and not os.path.exists(os.path.join(root, "INDEX.md")):
-        warn("INDEX.md missing at the root (one line per project)")
+    subs = [d for d in projects if d != root]
+    if len(subs) > 1:
+        # the projects folder may sit below the audited root (audit run on the home folder)
+        cur, has_index = os.path.commonpath(subs), False
+        while True:
+            has_index = has_index or os.path.exists(os.path.join(cur, "INDEX.md"))
+            if cur == root or not cur.startswith(root):
+                break
+            cur = os.path.dirname(cur)
+        if not has_index:
+            warn("INDEX.md missing in the projects folder (one line per project)")
     icloud = os.path.join(os.path.expanduser("~"), "Library", "Mobile Documents")
     if root.startswith(icloud):
         for d, dirs, _ in os.walk(root):
