@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""workspace-atomic audit: measure and check the memory files of a projects folder.
+
+Usage: audit.py [ROOT] [--config DIR] [--json]   (at least one of ROOT, --config)
+Reports: memory files over their alarm size (bytes, by how often Claude reads them: references/zones.md), duplicated lines across memory files,
+dead relative links, leftover [[wikilinks]], finished tasks still in PROGRESS.md, projects without
+PROGRESS.md, missing INDEX.md, AGENTS.md hidden by a CLAUDE.md, symbolic links (Claude's Edit/Write refuse them), git inside iCloud,
+lines that look like secrets (keys, passwords, IBAN), CLAUDE.local.md that git would commit, template placeholders
+never filled ({{...}}), PROGRESS.md older than the project's work (not updated at the end of sessions), auto memory
+(MEMORY.md written by Claude itself) to review.
+Option: --claude-dir DIR (default $CLAUDE_CONFIG_DIR or ~/.claude), where Claude keeps auto memory.
+Option: --config DIR (e.g. ~/.claude): also audit Claude's config files (global CLAUDE.md, rules, skills and their
+references, agents, commands, output styles): size against alarm, skill descriptions over 400 characters, duplicated
+lines, third-party skills (listed, never to edit: an update overwrites them), estimated tokens loaded at every start.
+Exit code: 0 = no error (warnings possible), 1 = errors (dead links, secrets), 2 = bad usage.
+Tokens are estimated (about 4 characters per token), not measured.
+"""
+import json
+import os
+import re
+import sys
+
+MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "PROGRESS.md", "INDEX.md"}
+SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
+        ".context-ladder"}
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)")
+PLACEHOLDER = re.compile(r"\{\{[^}]+\}\}")
+WIKI = re.compile(r"\[\[[^\]]+\]\]")
+DONE = re.compile(r"^\s*[-*] \[[xX]\]")
+SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|"
+                    r"(api[_-]?key|secret|password|mot de passe|token)\s*[:=]\s*\S{8,})", re.I)
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+# Alarm sizes in bytes (1 KB = 1000 bytes), by how often Claude reads the file.
+# Same numbers as the tables in references/zones.md (tests/test_scripts.py checks they match).
+ALARM = {"global": 4000, "project": 6000, "skill": 6000, "reference": 6000, "agent": 6000, "command": 6000,
+         "output_style": 2000, "description": 400}
+STALE_DAYS = 14
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from migrate import encode_project  # noqa: E402  (one encoding rule, kept in migrate.py)
+
+
+def is_iban(text):
+    """Real IBAN (ISO 13616 check digits), so random codes are not flagged."""
+    for m in IBAN.finditer(text):
+        s = m.group(0).replace(" ", "")
+        if not 15 <= len(s) <= 34:
+            continue
+        n = "".join(str(int(c, 36)) for c in s[4:] + s[:4])
+        if int(n) % 97 == 1:
+            return True
+    return False
+
+
+def newest_work(d):
+    """Newest change time of the project's own files (not memory files, not other projects), 3 levels deep."""
+    newest, base = 0, d.count(os.sep)
+    for cur, dirs, files in os.walk(d):
+        dirs[:] = [x for x in dirs if x not in SKIP and not x.startswith(".")
+                   and not os.path.exists(os.path.join(cur, x, "CLAUDE.md"))]
+        if cur.count(os.sep) - base >= 3:
+            dirs[:] = []
+        for f in files:
+            if f in MEMORY or f.startswith(".") or (cur != d and os.path.basename(cur) == "ref"):
+                continue
+            try:
+                newest = max(newest, os.stat(os.path.join(cur, f)).st_mtime)
+            except OSError:
+                pass
+    return newest
+
+
+def find_memory(root):
+    found, projects = [], set()
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith("."))
+        for f in files:
+            if f in MEMORY or (f.endswith(".md") and os.path.basename(d) == "ref"):
+                found.append(os.path.join(d, f))
+            if f in ("CLAUDE.md", "CLAUDE.local.md"):
+                projects.add(d)
+        if os.path.isfile(os.path.join(d, ".claude", "CLAUDE.md")):
+            found.append(os.path.join(d, ".claude", "CLAUDE.md"))
+            projects.add(d)
+        if os.path.isdir(os.path.join(d, ".claude", "rules")):
+            for f in os.listdir(os.path.join(d, ".claude", "rules")):
+                if f.endswith(".md"):
+                    found.append(os.path.join(d, ".claude", "rules", f))
+    return sorted(found), sorted(projects)
+
+
+def memory_key(d):
+    """Folder whose auto memory applies: the git repository root (shared by its subfolders), else the folder."""
+    import subprocess
+    try:
+        top = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        top = ""
+    return os.path.realpath(top or d)
+
+
+def name_local(d):
+    return os.path.isfile(os.path.join(d, "CLAUDE.local.md"))
+
+
+def git_shares(d):
+    """True when d is in a git repository that would commit CLAUDE.local.md."""
+    import subprocess
+    try:
+        inside = subprocess.run(["git", "-C", d, "rev-parse", "--is-inside-work-tree"],
+                                capture_output=True, text=True, timeout=20).stdout.strip() == "true"
+        if not inside:
+            return False
+        r = subprocess.run(["git", "-C", d, "check-ignore", "-q", "CLAUDE.local.md"], capture_output=True, timeout=20)
+        return r.returncode == 1
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def over(warn, rel, size, alarm, extra=""):
+    if size > alarm:
+        warn(f"{rel}: {size / 1000:.1f} KB, over its {alarm / 1000:g} KB alarm{extra}; restructure it "
+             "(references/restructure.md)")
+
+
+def frontmatter(text):
+    """description + when_to_use of a SKILL.md (what Claude reads at every start), folded lines joined."""
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if not m:
+        return ""
+    out, key = [], None
+    for line in m.group(1).splitlines():
+        k = re.match(r"([A-Za-z_-]+):\s*(.*)", line)
+        if k:
+            key = k.group(1)
+            if key in ("description", "when_to_use") and k.group(2).strip() not in (">", "|", ">-", "|-"):
+                out.append(k.group(2).strip().strip("'\""))
+        elif key in ("description", "when_to_use") and line.startswith((" ", "\t")):
+            out.append(line.strip())
+    return " ".join(out)
+
+
+def third_party(skill_dir, cdir):
+    """Skill installed from someone else: inside plugins/, installed by `npx skills` (~/.agents/skills),
+    or shipped with its own licence. An update would overwrite any edit."""
+    real = os.path.realpath(skill_dir)
+    if os.path.join(cdir, "plugins") + os.sep in real + os.sep or os.sep + "plugins" + os.sep in real:
+        return True
+    if os.sep + os.path.join(".agents", "skills") + os.sep in real + os.sep:
+        return True
+    return any(os.path.isfile(os.path.join(real, f)) for f in ("LICENSE", "LICENSE.txt", "LICENSE.md"))
+
+
+def config_files(cdir):
+    """(path, zone, third_party) for every file of Claude's config that ends up in its context."""
+    out = []
+    g = os.path.join(cdir, "CLAUDE.md")
+    if os.path.isfile(g):
+        out.append((g, "global", False))
+    for sub, zone in (("rules", "project"), ("agents", "agent"), ("commands", "command"),
+                      ("output-styles", "output_style")):
+        d = os.path.join(cdir, sub)
+        if os.path.isdir(d):
+            for cur, dirs, files in os.walk(d, followlinks=True):
+                out += [(os.path.join(cur, f), zone, False) for f in sorted(files) if f.endswith(".md")]
+    skill_dirs = []
+    d = os.path.join(cdir, "skills")
+    if os.path.isdir(d):
+        skill_dirs += [os.path.join(d, x) for x in sorted(os.listdir(d))]
+    plug = os.path.join(cdir, "plugins")
+    if os.path.isdir(plug):
+        for cur, dirs, files in os.walk(plug):
+            dirs[:] = [x for x in dirs if x not in SKIP]
+            if "SKILL.md" in files:
+                skill_dirs.append(cur)
+                dirs[:] = []
+    for sd in skill_dirs:
+        sk = os.path.join(sd, "SKILL.md")
+        if not os.path.isfile(sk):
+            continue
+        tp = third_party(sd, cdir)
+        out.append((sk, "skill", tp))
+        for cur, dirs, files in os.walk(sd, followlinks=True):
+            dirs[:] = [x for x in dirs if x not in SKIP and not x.startswith(".")]
+            out += [(os.path.join(cur, f), "reference", tp) for f in sorted(files)
+                    if f.endswith(".md") and os.path.join(cur, f) != sk]
+    return out
+
+
+def audit_config(cdir, rep):
+    """Claude's own config folder: sizes by zone, descriptions, duplicates, third-party skills, start cost."""
+    cdir = os.path.abspath(os.path.expanduser(cdir))
+    warn = rep["warnings"].append
+    rep["config"] = {"dir": cdir, "files": [], "third_party": [], "startup_tokens_est": 0}
+    seen = {}
+    for p, zone, tp in config_files(cdir):
+        rel = "config/" + os.path.relpath(p, cdir)
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+        except OSError as e:
+            rep["errors"].append(f"{rel}: unreadable ({e})")
+            continue
+        text = strip_comments(raw)
+        size = len(text.encode("utf-8"))
+        rep["config"]["files"].append({"file": rel, "zone": zone, "bytes": size, "third_party": tp})
+        if tp:  # never edited (an update would overwrite it), so not checked either
+            name = os.path.basename(os.path.dirname(p))
+            if zone == "skill" and name not in rep["config"]["third_party"]:
+                rep["config"]["third_party"].append(name)
+            continue
+        for i, line in enumerate(raw.splitlines(), 1):
+            if SECRET.search(line) or is_iban(line):
+                rep["errors"].append(f"{rel}:{i}: looks like a secret; remove it")
+        if zone == "skill":
+            desc = frontmatter(raw)
+            rep["config"]["startup_tokens_est"] += len(desc) // 4
+            if len(desc) > ALARM["description"]:
+                warn(f"{rel}: description {len(desc)} characters, over its {ALARM['description']} alarm "
+                     "(read at every start): keep what it does and when to use it")
+        if zone == "global" or (zone == "project" and "paths:" not in raw.split("\n---", 1)[0]):
+            rep["config"]["startup_tokens_est"] += size // 4
+        if zone == "reference":  # read on demand: soft alarm, one summary line
+            if size > ALARM["reference"]:
+                rep["config"].setdefault("long_references", []).append(f"{rel} ({size / 1000:.1f} KB)")
+        else:
+            over(warn, rel, size, ALARM[zone])
+        for line in text.splitlines():
+            norm = re.sub(r"\s+", " ", line.strip(" -*#>|\t")).lower()
+            if len(norm) >= 40 and not norm.startswith(("```", "---")):
+                seen.setdefault(norm, set()).add(rel)
+    longs = rep["config"].get("long_references", [])
+    if longs:
+        warn(f"{len(longs)} reference file(s) over {ALARM['reference'] / 1000:g} KB (read on demand, soft alarm; "
+             f"split or shorten when one is read often): {', '.join(longs[:5])}" + (" ..." if len(longs) > 5 else ""))
+    for norm, where in seen.items():
+        if len(where) > 1:
+            warn(f"same line in {len(where)} config files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
+    return rep
+
+
+def strip_comments(text):
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def audit(root, cdir=None):
+    root = os.path.abspath(root)
+    cdir = os.path.realpath(os.path.expanduser(cdir or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"))
+    rep = {"root": root, "errors": [], "warnings": [], "files": []}
+    err, warn = rep["errors"].append, rep["warnings"].append
+    files, projects = find_memory(root)
+    seen = {}
+    for p in files:
+        rel = os.path.relpath(p, root)
+        if os.path.islink(p):
+            warn(f"{rel}: symbolic link (Claude's Edit/Write refuse to write through it)")
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+        except OSError as e:
+            err(f"{rel}: unreadable ({e})")
+            continue
+        text = strip_comments(raw)
+        lines = text.splitlines()
+        size = len(text.encode("utf-8"))
+        info = {"file": rel, "lines": len(lines), "bytes": size, "tokens_est": len(text) // 4}
+        rep["files"].append(info)
+        name = os.path.basename(p)
+        over(warn, rel, size, ALARM["project"])
+        if PLACEHOLDER.search(text):
+            warn(f"{rel}: template placeholder left ({PLACEHOLDER.search(text).group(0)}); fill it or remove the line")
+        for i, line in enumerate(raw.splitlines(), 1):
+            if SECRET.search(line) or is_iban(line):
+                err(f"{rel}:{i}: looks like a secret; remove it from the notes")
+            if name in ("PROGRESS.md", "CLAUDE.local.md") and DONE.search(line):
+                warn(f"{rel}:{i}: finished task still listed (remove it)")
+        for m in LINK.finditer(text):
+            shown = m.group(1) or m.group(2)
+            target = shown.split("#")[0]
+            if not target or re.match(r"^[a-z]+:", target, re.I):
+                continue
+            path = os.path.normpath(os.path.join(os.path.dirname(p), target.replace("%20", " ")))
+            if not os.path.exists(path):
+                err(f"{rel}: dead link -> {shown}")
+        if WIKI.search(text):
+            warn(f"{rel}: [[wikilinks]] left (run migrate.py wikilinks)")
+        for line in lines:
+            norm = re.sub(r"\s+", " ", line.strip(" -*#>\t")).lower()
+            # the template's pointer to PROGRESS.md is meant to be in every project
+            if len(norm) >= 40 and "progress.md" not in norm:
+                seen.setdefault(norm, set()).add(rel)
+    for norm, where in seen.items():
+        if len(where) > 1:
+            warn(f"same line in {len(where)} files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
+    for d in projects:
+        if name_local(d) and git_shares(d):
+            err(f"{os.path.relpath(d, root) or '.'}/CLAUDE.local.md: not ignored by git, your private notes "
+                "would be shared (run migrate.py init --private on this folder)")
+        rel = os.path.relpath(d, root)
+        prog = os.path.join(d, "PROGRESS.md")
+        if d != root and not os.path.exists(prog) and not name_local(d):
+            warn(f"{rel}: CLAUDE.md without PROGRESS.md")
+        if os.path.exists(prog) and newest_work(d) > os.stat(prog).st_mtime + STALE_DAYS * 86400:
+            warn(f"{rel}/PROGRESS.md: older than the work in this folder by over {STALE_DAYS} days "
+                 "(update it at the end of each session: say 'save')")
+        mem = os.path.join(cdir, "projects", encode_project(memory_key(d)), "memory", "MEMORY.md")
+        if os.path.isfile(mem) and mem not in rep.setdefault("auto_memory", []):
+            rep["auto_memory"].append(mem)
+            with open(mem, encoding="utf-8", errors="replace") as fh:
+                n = len([x for x in fh.read().splitlines() if x.strip()])
+            if n:
+                warn(f"{rel}: auto memory has {n} lines ({mem}); review it: move what is stable "
+                     "into CLAUDE.md or PROGRESS.md, then remove it there")
+    if len([d for d in projects if d != root]) > 1 and not os.path.exists(os.path.join(root, "INDEX.md")):
+        warn("INDEX.md missing at the root (one line per project)")
+    icloud = os.path.join(os.path.expanduser("~"), "Library", "Mobile Documents")
+    if root.startswith(icloud):
+        for d, dirs, _ in os.walk(root):
+            if ".git" in dirs:
+                warn(f"{os.path.relpath(d, root)}: git repository inside iCloud (risk of corruption)")
+            dirs[:] = [x for x in dirs if x not in SKIP]
+    # Claude reads AGENTS.md only when no CLAUDE.md exists in the folder or above it.
+    for p in files:
+        if os.path.basename(p) != "AGENTS.md":
+            continue
+        d, own, chain = os.path.dirname(p), "", []
+        cur = d
+        while True:
+            for c in (os.path.join(cur, "CLAUDE.md"), os.path.join(cur, ".claude", "CLAUDE.md")):
+                if os.path.isfile(c):
+                    chain.append(c)
+                    if cur == d:
+                        with open(c, encoding="utf-8", errors="replace") as fh:
+                            own += fh.read()
+            if cur == root or not cur.startswith(root):
+                break
+            cur = os.path.dirname(cur)
+        if chain and "@AGENTS.md" not in own:
+            warn(f"{os.path.relpath(p, root)}: ignored by Claude (a CLAUDE.md exists here or above); "
+                 "add the line @AGENTS.md to this folder's CLAUDE.md")
+    rep["projects"] = len(projects)
+    # Claude loads the CLAUDE.md of the folder AND of every parent folder: count the whole chain inside root.
+    tokens = {f["file"]: f["tokens_est"] for f in rep["files"]}
+    rep["startup_tokens_est"] = {}
+    for d in projects:
+        total, cur = 0, d
+        while True:
+            for c in ("CLAUDE.md", "CLAUDE.local.md", os.path.join(".claude", "CLAUDE.md")):
+                total += tokens.get(os.path.relpath(os.path.join(cur, c), root), 0)
+            if cur == root or not cur.startswith(root):
+                break
+            cur = os.path.dirname(cur)
+        rep["startup_tokens_est"][os.path.relpath(d, root)] = total
+    return rep
+
+
+def main(argv):
+    opts = {}
+    for flag in ("--claude-dir", "--config"):
+        if flag in argv:
+            i = argv.index(flag)
+            if i + 1 >= len(argv):
+                print(__doc__)
+                return 2
+            opts[flag] = argv[i + 1]
+            argv = argv[:i] + argv[i + 2:]
+    args = [a for a in argv if not a.startswith("--")]
+    conf = opts.get("--config")
+    if len(args) > 1 or (args and not os.path.isdir(args[0])) or (not args and not conf) \
+            or (conf and not os.path.isdir(os.path.expanduser(conf))):
+        print(__doc__)
+        return 2
+    if args:
+        rep = audit(args[0], opts.get("--claude-dir"))
+    else:
+        rep = {"root": None, "errors": [], "warnings": [], "files": [], "projects": 0, "startup_tokens_est": {}}
+    if conf:
+        audit_config(conf, rep)
+    if "--json" in argv:
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        if args:
+            print(f"[workspace-atomic] {rep['projects']} project(s), {len(rep['files'])} memory file(s) in {rep['root']}")
+        for k, v in sorted(rep["startup_tokens_est"].items()):
+            print(f"  {k}: CLAUDE.md files ~{v} tokens at start (this folder and its parents)")
+        if conf:
+            c = rep["config"]
+            print(f"[workspace-atomic] config {c['dir']}: {len(c['files'])} file(s), "
+                  f"~{c['startup_tokens_est']} tokens at every start (global, rules, own skill descriptions; "
+                  "third-party and plugins not counted: /context shows all)")
+            if c["third_party"]:
+                print(f"  third-party skills, never edited: {len(c['third_party'])}")
+        for e in rep["errors"]:
+            print(f"error: {e}")
+        for w in rep["warnings"]:
+            print(f"warning: {w}")
+        if not rep["errors"] and not rep["warnings"]:
+            print("[workspace-atomic] all clean")
+    return 1 if rep["errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

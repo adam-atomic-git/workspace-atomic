@@ -1,0 +1,34 @@
+# Dated facts (check again when they matter)
+
+Source pages show no date: the date is when they were read.
+
+| Fact | Source | Read |
+|---|---|---|
+| Aim for CLAUDE.md under 200 lines; longer = more context, followed less. This skill counts bytes instead, by how often a file is read ([zones.md](zones.md)). | code.claude.com/docs/en/memory | 13/12/2026 |
+| `@imports` in CLAUDE.md still load the imported content (no saving). | code.claude.com/docs/en/memory | 13/12/2026 |
+| HTML block comments in CLAUDE.md are removed before Claude sees them (0 tokens). | code.claude.com/docs/en/memory | 13/12/2026 |
+| `.claude/rules/*.md` with `paths:` load only when Claude reads or writes a matching file. | code.claude.com/docs/en/memory | 13/12/2026 |
+| A CLAUDE.md in a parent folder is loaded even outside the git repository. | local test, Claude Code 2.1.332 | 13/12/2026 |
+| Edit/Write refuse to write through a symbolic link. | local test | 13/12/2026 |
+| Hooks: `PostToolUse` speaks to Claude via JSON `hookSpecificOutput.additionalContext` (or exit 2 + stderr); `SessionStart` plain stdout enters the context; output capped at 10,000 characters; `"shell": "powershell"` runs a hook in PowerShell. | code.claude.com/docs/en/hooks | 19/12/2026 |
+| Claude Code asks before every write in a `.claude/` folder, even with an allow rule; `claude -p` cannot ask, so the write is refused. | local test, Claude Code 2.1.332 | 19/12/2026 |
+| AGENTS.md is read only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` exists in the working folder or above it (setting "Project instructions" can change this); otherwise import it with `@AGENTS.md`. | code.claude.com/docs/en/memory | 14/12/2026 |
+| A project CLAUDE.md can be `./CLAUDE.md` or `./.claude/CLAUDE.md`. | code.claude.com/docs/en/memory | 14/12/2026 |
+| `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`) holds per-project state (trust, MCP servers), written by Claude itself; keyed by folder path (`projects`). | code.claude.com/docs/en/settings; key layout: local file | 14/12/2026 |
+| `sharing -l` lists the folders shared on the network, one `path:` line each. | local test, macOS (Darwin 27.2) | 14/12/2026 |
+| Auto memory: `~/.claude/projects/<project>/memory/MEMORY.md`, first 200 lines / 25 KB at start, local to the machine. Setting `autoMemoryEnabled`. | code.claude.com/docs/en/memory | 13/12/2026 |
+| Auto memory is on by default in local sessions; one folder per git repository (subfolders and worktrees share it), else per project folder. Off: `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`; `/memory` toggles it and lists memory files. Topic files beside MEMORY.md are read on demand. | code.claude.com/docs/en/memory | 14/12/2026 |
+| A `CLAUDE.local.md` in a subfolder loads only when Claude reads or edits a file there; a git-ignored one exists only in its worktree. | code.claude.com/docs/en/memory | 14/12/2026 |
+| Skill body under 500 lines; references one level deep. | agentskills.io/specification | 13/12/2026 |
+| iCloud "Optimize Mac Storage" can evict files (no local data) even with free space. Keep `.git` out of iCloud. | eclecticlight.co, 09/12/2026 | 13/12/2026 |
+| Claude Code files each conversation under `projects/<path>`, every character except A-Z a-z 0-9 replaced by `-`, real path (`/tmp` → `/private/tmp`). Moving the folder hides past conversations; moving that history folder too brings them back (`--continue` works). | local test, Claude Code 2.1.332 | 14/12/2026 |
+| Above 200 characters the history folder name is cut at 200 and gets `-` + a hash of the real path (32-bit `h*31+c` over UTF-16 units, absolute value, base 36). A moved long folder keeps its conversations (`--continue` checked after apply and after undo). | local test, Claude Code 2.1.332 | 14/12/2026 |
+| Moving an iCloud-only (dataless) file out of iCloud Drive with `rename` downloads it; content identical. | local test, macOS (Darwin 27.2) | 14/12/2026 |
+| A folder shared in iCloud Drive carries the attribute `com.apple.metadata:kMDItemIsShared` (its subfolders do not). | local test, macOS (Darwin 27.2) | 14/12/2026 |
+| A Python virtual environment writes its full path in its scripts (`bin/activate`, shebangs): a moved venv breaks. | local file `Human Design/code/.venv` | 14/12/2026 |
+| Claude Code sets `CLAUDE_CODE_SESSION_ID` in its shell; the conversation's history is `projects/<folder>/<id>.jsonl`, whose lines carry `cwd`. Not documented: if missing, the check falls back to the shell's folder. | local test, Claude Code 2.1.332 | 14/12/2026 |
+| `CLAUDE.local.md` at the project root: personal project notes, read after `CLAUDE.md`; not ignored by git on its own ("add it to your .gitignore"). | code.claude.com/docs/en/memory | 14/12/2026 |
+| `.git/info/exclude` hides a file from git in this copy only (never committed). | local test, git | 14/12/2026 |
+| Skill name + description are loaded at startup in every conversation (~100 tokens per skill); description max 1,024 characters; SKILL.md body under 5k tokens. | platform.claude.com/docs/en/agents-and-tools/agent-skills/overview | 14/12/2026 |
+| Skills in claude.ai and the Claude apps (chat) run in an isolated sandbox: no access to the person's own folders. This skill needs Claude Code (or another surface with local files). | support.claude.com/en/articles/12512180, 12111783 | 14/12/2026 |
+| macOS ships no working Python 3: `/usr/bin/python3` asks to install the Command Line Tools first. | developer.apple.com/forums/thread/703091; docs.python.org/3/using/mac.html | 14/12/2026 |

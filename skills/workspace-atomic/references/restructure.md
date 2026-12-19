@@ -1,0 +1,42 @@
+# Restructure: a file over its alarm
+
+A file over its alarm ([zones.md](zones.md)) is a cupboard that no longer closes: first take out what has nothing to do there, then put things in the right drawer. Squeezing harder (shorter words) comes last.
+Works for anything Claude reads: global or project `CLAUDE.md`, `PROGRESS.md`, `SKILL.md`, `references/`, agents, rules.
+The alarm is a ceiling, not a goal: a file well under it is never "filled up".
+
+## Before: measure and protect
+1. Audit projects and config together: `python3 scripts/audit.py <projects folder> --config ~/.claude` (or `$CLAUDE_CONFIG_DIR`); find the projects folder yourself (`ls ~`, an `INDEX.md`), even when only the config was named. Note sizes and the estimated tokens at every start: that is "before".
+2. Who reads this file? `grep -rl "<file name>"` in hooks, scripts, `settings.json`, other notes. A hook may inject one of its sections, another tool may read it through a link (Codex reads `AGENTS.md`, often a link to `CLAUDE.md`): those lines stay, or the reader changes in the same step.
+3. Copy every file you will touch, outside git, to `<folder>/.workspace-atomic/backup-YYYY-MM-DD/` (dashes: a slash would make subfolders) (files in git: git keeps them).
+
+## The 5 steps, in this order
+Stop as soon as the file is under its alarm; finish the step you are in.
+1. **Remove**: what Claude guesses by reading the files; finished tasks; outdated decisions (replaced, project closed); examples that say nothing the rule does not; a line repeated word for word from a skill or hook that is always loaded (check step 2 of "Before" first). "Already elsewhere" only if the other place says all of it; otherwise Merge carries the missing details there.
+2. **Merge**: the same idea in two lines or two files becomes one; elsewhere a one-line link. Two skills doing the same job: one skill.
+3. **Move down a rung**, from read often to read on demand:
+   - procedure in several steps → a skill (its description is the only cost at start);
+   - long and read now and then → `ref/<name>.md` or `references/`, plus one line saying when to read it;
+   - only for some files → `.claude/rules/<name>.md` with `paths:`;
+   - must happen every time, no exception → a hook (the rule can then shrink to one line);
+   - detail inside `SKILL.md` → its `references/`.
+4. **Split by level**: each line to the level it is true for; projects found in step 1, never ask where they are. Global `CLAUDE.md`: only what is true for every project. One project → its `CLAUDE.md`. A whole kind of work (all clients) → that folder's `CLAUDE.md`. Where we are → `PROGRESS.md`. Use the questions of [place.md](place.md).
+5. **Shorten last**: same meaning, fewer words. Never drop a reason ("because…") or a number to save bytes.
+
+## Skills
+- A task seen twice: offer a skill. Two skills overlapping: merge. A skill never used: offer to remove it (one list).
+- Description: what it does and when to use it, under its alarm; everything else in the body.
+- `SKILL.md` over its alarm: one file per branch or topic in `references/`, `SKILL.md` keeps the routing table.
+
+## Guardrails
+- **Third-party skills and plugins are never edited**: an update overwrites them. `audit.py --config` lists them. Too heavy or unused: offer to disable or uninstall, nothing else.
+- `settings.json` (hooks, permissions): only after a yes, line shown first.
+- One plan, one yes: start tokens before, then a table "file → size before → what goes where". Deletions: one list, to the Trash.
+- Re-read each file right before writing it; change only your lines (another conversation may be writing).
+- One file at a time; audit again after each.
+
+## After: prove nothing was lost
+- **Removed list**: every line not kept anywhere, shown to the person with the reason ("Claude finds it in package.json"). Nothing disappears silently.
+- For each moved fact: `grep -rn "<key words>"` finds it in its new place.
+- A rule moved to a file Claude loads later: check it is still read when needed (new conversation in that folder, ask about the rule; or `claude -p "what does your memory say about X?"` from there).
+- Audit again: sizes and tokens "after". In Claude Code, `/context` in a new conversation shows what fills the context, before and after.
+- Report: one table per file (size before → after, where each block went), then the removed list.

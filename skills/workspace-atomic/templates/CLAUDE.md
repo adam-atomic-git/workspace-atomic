@@ -1,0 +1,15 @@
+# {{name}}
+
+<!-- Read by Claude at the start of every conversation in this folder. Keep it short.
+     Only what Claude cannot guess from the files. Write it in the owner's language.
+     This comment is removed before Claude reads the file: free space for humans. -->
+
+- **Purpose**: {{purpose}}
+- **Status**: {{status}}
+- **Read also**: `PROGRESS.md` (where we are, open tasks)
+
+## Rules and decisions
+- {{decision, with its reason}}
+
+## Reference sheets
+<!-- One line per file in ref/: what it is, when to read it. -->
