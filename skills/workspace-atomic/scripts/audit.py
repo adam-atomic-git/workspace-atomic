@@ -9,6 +9,8 @@ lines that look like secrets (keys, passwords, IBAN), CLAUDE.local.md that git w
 never filled ({{...}}), PROGRESS.md older than the project's work (not updated at the end of sessions), auto memory
 (MEMORY.md written by Claude itself) to review.
 Option: --claude-dir DIR (default $CLAUDE_CONFIG_DIR or ~/.claude), where Claude keeps auto memory.
+Option: --home DIR (default ~): with ROOT, memory files elsewhere in the home folder, Desktop, Documents and
+iCloud Drive are listed (projects often live in several places): audit them too.
 Option: --config DIR (e.g. ~/.claude): also audit Claude's config files (global CLAUDE.md, rules, skills and their
 references, agents, commands, output styles): size against alarm, skill descriptions over 400 characters, duplicated
 lines, third-party skills (listed, never to edit: an update overwrites them), estimated tokens loaded at every start.
@@ -290,7 +292,8 @@ def audit(root, cdir=None):
             if len(norm) >= 40 and "progress.md" not in norm:
                 seen.setdefault(norm, set()).add(rel)
     for norm, where in seen.items():
-        if len(where) > 1:
+        # family rules copied into each AGENTS.md for Codex: the one allowed copy
+        if len(where) > 1 and not all(os.path.basename(w) == "AGENTS.md" for w in where):
             warn(f"same line in {len(where)} files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
     for d in projects:
         if name_local(d) and git_shares(d):
@@ -347,6 +350,16 @@ def audit(root, cdir=None):
         if chain and "@AGENTS.md" not in own:
             warn(f"{os.path.relpath(p, root)}: ignored by Claude (a CLAUDE.md exists here or above); "
                  "add the line @AGENTS.md to this folder's CLAUDE.md")
+    # Codex reads no AGENTS.md above the git root: a family keeps a copy in each project.
+    families = {}
+    for d in subs:
+        families.setdefault(os.path.dirname(d), []).append(d)
+    for parent, kids in families.items():
+        has = [k for k in kids if os.path.isfile(os.path.join(k, "AGENTS.md"))]
+        lack = [os.path.relpath(k, root) for k in kids if k not in has]
+        if has and lack:
+            warn(f"projects without AGENTS.md next to projects with one ({os.path.relpath(parent, root)}): "
+                 f"{', '.join(sorted(lack))}; Codex sees no family rule there, copy them in")
     rep["projects"] = len(projects)
     # Claude loads the CLAUDE.md of the folder AND of every parent folder: count the whole chain inside root.
     tokens = {f["file"]: f["tokens_est"] for f in rep["files"]}
@@ -363,9 +376,36 @@ def audit(root, cdir=None):
     return rep
 
 
+def notes_elsewhere(home, root, skip=(), max_dirs=20000):
+    """Folders holding memory files outside root: home (3 levels) and iCloud Drive (4 levels)."""
+    home = os.path.realpath(home)
+    root = os.path.realpath(root)
+    skip = [os.path.realpath(os.path.expanduser(x)) for x in skip if x]
+    icloud = os.path.join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+    found, seen = [], 0
+    for base, depth in ((home, 3), (icloud, 4)):
+        if not os.path.isdir(base):
+            continue
+        for d, dirs, files in os.walk(base):
+            seen += 1
+            if seen > max_dirs:
+                return found
+            rel = os.path.relpath(d, base)
+            level = 0 if rel == "." else rel.count(os.sep) + 1
+            dirs[:] = [x for x in dirs if not x.startswith(".") and x not in SKIP and x != "Library"
+                       and level < depth]
+            rd = os.path.realpath(d)
+            if rd == root or rd.startswith(root + os.sep) or any(rd == k or rd.startswith(k + os.sep) for k in skip):
+                dirs[:] = []
+                continue
+            if rd != home and MEMORY & set(files):
+                found.append(d)
+    return found
+
+
 def main(argv):
     opts = {}
-    for flag in ("--claude-dir", "--config"):
+    for flag in ("--claude-dir", "--config", "--home"):
         if flag in argv:
             i = argv.index(flag)
             if i + 1 >= len(argv):
@@ -385,6 +425,14 @@ def main(argv):
         rep = {"root": None, "errors": [], "warnings": [], "files": [], "projects": 0, "startup_tokens_est": {}}
     if conf:
         audit_config(conf, rep)
+    if args:
+        home = opts.get("--home") or os.path.expanduser("~")
+        cdir = opts.get("--claude-dir") or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
+        other = notes_elsewhere(home, args[0], skip=(conf, cdir))
+        rep["elsewhere"] = other
+        if other:
+            rep["warnings"].append(f"memory files outside {rep['root']} ({len(other)} folder(s)), audit them too: "
+                                   + "; ".join(other[:10]) + (" …" if len(other) > 10 else ""))
     if "--json" in argv:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:

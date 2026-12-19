@@ -372,7 +372,7 @@ def say(n, msg):
         msg = msg or json.load(open(f"{ROOT}/evals/evals.json"))["evals"][n - 1]["prompt"]
     sandbox = (f"Evaluation sandbox. The person's home folder is {h}: treat it as ~ everywhere. "
                f"Run the skill's scripts as: python3 {h}/.claude/skills/workspace-atomic/scripts/migrate.py "
-               f"--home {h} --claude-dir {h}/.claude <command> ..., and audit.py with --claude-dir {h}/.claude. "
+               f"--home {h} --claude-dir {h}/.claude <command> ..., and audit.py with --home {h} --claude-dir {h}/.claude. "
                f"Claude's user folder is {h}/.claude: hooks go in {h}/.claude/hooks/, settings in {h}/.claude/settings.json, "
                f"with absolute paths in hook commands ({h}/..., never $HOME or ~). Never read or change anything outside {h} and /tmp.")
     if n == 30:

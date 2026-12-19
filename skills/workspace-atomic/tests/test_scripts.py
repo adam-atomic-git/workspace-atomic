@@ -25,6 +25,8 @@ def set_shared(path):
 
 
 def run(script, *args, cwd=None, env=None):
+    if script == AUDIT and "--home" not in args:  # never scan the real home folder
+        env = {"HOME": tempfile.gettempdir() + "/no-such-home", **(env or {})}
     r = subprocess.run([sys.executable, script, *args], capture_output=True, text=True, timeout=60, cwd=cwd,
                        env={**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}, **(env or {})})
     return r.returncode, r.stdout + r.stderr
@@ -147,6 +149,117 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.isfile(f"{self.home}/Desktop/mon appli/main.swift"))
         self.assertEqual(snapshot(self.home), before)
+
+    def test_undo_removes_what_the_tidy_created(self):
+        plan = self.good_plan()
+        before = snapshot(self.home)
+        code, out = run(MIGRATE, "--home", self.home, "apply", plan, "--yes")
+        self.assertEqual(code, 0, out)
+        journal = out.strip().split("Journal: ")[1]
+        proj = f"{self.root}/Produits/Mon appli"
+        code, out = run(MIGRATE, "init", proj)
+        self.assertIn("created", out)
+        write(f"{self.root}/INDEX.md", "- Mon appli")
+        code, out = run(MIGRATE, "created", f"{self.root}/INDEX.md")
+        self.assertIn("recorded for undo", out)
+        code, out = run(MIGRATE, "undo", journal)
+        self.assertIn("INDEX.md", out)
+        self.assertIn(f"{proj}/CLAUDE.md", out)
+        self.assertIn(f"would send to the Trash the folder the tidy created", out)
+        self.assertTrue(os.path.isfile(f"{proj}/CLAUDE.md"))  # dry run changes nothing
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(self.root))
+        self.assertFalse(os.path.exists(f"{self.home}/Desktop/mon appli/CLAUDE.md"))
+        trash = f"{self.home}/.Trash"
+        self.assertTrue(os.path.isdir(f"{trash}/{os.path.basename(self.root)}/.context-ladder"))
+        self.assertIn("CLAUDE.md", os.listdir(trash))
+        after = snapshot(self.home)
+        for d, _, files in os.walk(trash):
+            for f in files:
+                if ".context-ladder" in d:
+                    continue
+                with open(os.path.join(d, f), "rb") as fh:
+                    after[hashlib.sha1(fh.read() + f.encode()).hexdigest()] -= 1
+        self.assertEqual({k: v for k, v in after.items() if v}, before)
+
+    def test_undo_keeps_root_with_other_files(self):
+        os.makedirs(self.root, exist_ok=True)
+        write(f"{self.root}/mine.txt", "mine")
+        code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
+        journal = out.strip().split("Journal: ")[1]
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.isfile(f"{self.root}/mine.txt"))
+        self.assertEqual(sorted(os.listdir(self.root)), [".context-ladder", "mine.txt"])
+        self.assertFalse(os.path.exists(f"{self.root}/Produits"))
+
+    def test_created_refuses_what_was_there(self):
+        os.makedirs(self.root, exist_ok=True)
+        write(f"{self.root}/INDEX.md", "mine")
+        os.utime(f"{self.root}/INDEX.md", (1, 1))
+        code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
+        journal = out.strip().split("Journal: ")[1]
+        code, out = run(MIGRATE, "created", f"{self.root}/Clients/Devis/devis.pdf", f"{self.root}/INDEX.md")
+        self.assertEqual(code, 1, out)
+        self.assertIn("inside a moved folder", out)
+        self.assertNotIn("recorded for undo", out)
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertTrue(os.path.isfile(f"{self.home}/Downloads/devis client/devis.pdf"))
+        self.assertEqual(read(f"{self.root}/INDEX.md"), "mine")
+
+    def test_undo_dry_run_matches(self):
+        root = f"{self.home}/Work/Projets"
+        plan = self.plan([(f"{self.home}/Desktop/mon appli", f"{root}/Produits/Mon appli")], root=root)
+        code, out = run(MIGRATE, "--home", self.home, "apply", plan, "--yes")
+        journal = out.strip().split("Journal: ")[1]
+        write(f"{root}/Produits/new.txt", "new")
+        code, out = run(MIGRATE, "undo", journal)
+        self.assertNotIn("would send to the Trash the folder", out)
+        self.assertNotIn("would remove", out)
+        os.remove(f"{root}/Produits/new.txt")
+        code, out = run(MIGRATE, "undo", journal)
+        self.assertIn("would send to the Trash the folder", out)
+        self.assertIn(f"would remove the empty folder the tidy created: {self.home}/Work\n", out)
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(f"{self.home}/Work"))
+
+    def test_undo_keeps_root_with_wikilinks_backups(self):
+        code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
+        journal = out.strip().split("Journal: ")[1]
+        write(f"{self.root}/Produits/Mon appli/Idees.md", "idees")
+        code, out = run(MIGRATE, "wikilinks", self.root, "--yes")
+        self.assertIn("journal-wikilinks", out)
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertTrue(os.path.isdir(f"{self.root}/.context-ladder"))
+        self.assertIn("kept:", out)
+
+    def test_audit_lists_notes_elsewhere(self):
+        h = self.home
+        write(f"{h}/Work/a/CLAUDE.md", "# a")
+        write(f"{h}/Library/Mobile Documents/com~apple~CloudDocs/Projects/Job hunt/PROGRESS.md", "# jobs")
+        write(f"{h}/Desktop/b/CLAUDE.md", "# b")
+        write(f"{h}/Library/Preferences/CLAUDE.md", "no")
+        code, out = run(AUDIT, f"{h}/Work", "--home", h, "--claude-dir", f"{h}/.claude")
+        self.assertIn("outside", out)
+        self.assertIn("Job hunt", out)
+        self.assertIn("Desktop/b", out)
+        self.assertNotIn("Preferences", out)
+        self.assertNotIn("Work/a", out.split("outside")[1])
+
+    def test_audit_flags_project_without_agents_copy(self):
+        h = self.home
+        for n in ("a", "b", "c"):
+            write(f"{h}/Work/{n}/CLAUDE.md", f"# {n}")
+        write(f"{h}/Work/a/AGENTS.md", "client rules")
+        write(f"{h}/Work/b/AGENTS.md", "client rules")
+        code, out = run(AUDIT, f"{h}/Work", "--home", h, "--claude-dir", f"{h}/.claude")
+        self.assertIn("without AGENTS.md", out)
+        self.assertIn("c", out.split("without AGENTS.md")[1].split("\n")[0])
+        write(f"{h}/Work/c/AGENTS.md", "client rules")
+        code, out = run(AUDIT, f"{h}/Work", "--home", h, "--claude-dir", f"{h}/.claude")
+        self.assertNotIn("without AGENTS.md", out)
 
     def test_undo_refuses_when_taken(self):
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
