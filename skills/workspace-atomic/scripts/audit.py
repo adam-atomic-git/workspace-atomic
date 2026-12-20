@@ -14,7 +14,8 @@ iCloud Drive are listed (projects often live in several places): audit them too.
 Option: --config DIR (e.g. ~/.claude): also audit Claude's config files (global CLAUDE.md, rules, skills and their
 references, agents, commands, output styles): size against alarm, skill descriptions over 400 characters, duplicated
 lines, third-party skills (listed, never to edit: an update overwrites them), estimated tokens loaded at every start.
-Exit code: 0 = no error (warnings possible), 1 = errors (dead links, secrets), 2 = bad usage.
+Output: "to fix" (warnings) and "for info" (notes: fine to leave, e.g. a project with nothing open, a long list
+read on demand). Exit code: 0 = no error (warnings possible), 1 = errors (dead links, secrets), 2 = bad usage.
 Tokens are estimated (about 4 characters per token), not measured.
 """
 import json
@@ -193,6 +194,7 @@ def audit_config(cdir, rep):
     """Claude's own config folder: sizes by zone, descriptions, duplicates, third-party skills, start cost."""
     cdir = os.path.abspath(os.path.expanduser(cdir))
     warn = rep["warnings"].append
+    rep.setdefault("notes", [])
     rep["config"] = {"dir": cdir, "files": [], "third_party": [], "startup_tokens_est": 0}
     seen = {}
     for p, zone, tp in config_files(cdir):
@@ -233,7 +235,7 @@ def audit_config(cdir, rep):
                 seen.setdefault(norm, set()).add(rel)
     longs = rep["config"].get("long_references", [])
     if longs:
-        warn(f"{len(longs)} reference file(s) over {ALARM['reference'] / 1000:g} KB (read on demand, soft alarm; "
+        rep["notes"].append(f"{len(longs)} reference file(s) over {ALARM['reference'] / 1000:g} KB (read on demand, soft alarm; "
              f"split or shorten when one is read often): {', '.join(longs[:5])}" + (" ..." if len(longs) > 5 else ""))
     for norm, where in seen.items():
         if len(where) > 1:
@@ -245,18 +247,19 @@ def strip_comments(text):
     return re.sub(r"<!--.*?-->", "", text, flags=re.S)
 
 
-def audit(root, cdir=None):
+def audit(root, cdir=None, not_projects=()):
     root = os.path.abspath(root)
     cdir = os.path.realpath(os.path.expanduser(cdir or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"))
-    rep = {"root": root, "errors": [], "warnings": [], "files": []}
-    err, warn = rep["errors"].append, rep["warnings"].append
+    rep = {"root": root, "errors": [], "warnings": [], "notes": [], "files": []}
+    err, warn, note = rep["errors"].append, rep["warnings"].append, rep["notes"].append
     files, projects = find_memory(root)
-    projects = {d for d in projects if os.path.realpath(d) != cdir}  # the config folder is not a project
+    skip = {cdir} | {os.path.realpath(os.path.expanduser(x)) for x in not_projects if x}
+    projects = {d for d in projects if os.path.realpath(d) not in skip}  # config folders are not projects
     seen = {}
     for p in files:
         rel = os.path.relpath(p, root)
         if os.path.islink(p):
-            warn(f"{rel}: symbolic link (Claude's Edit/Write refuse to write through it)")
+            note(f"{rel}: symbolic link (Claude's Edit/Write refuse to write through it)")
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
                 raw = f.read()
@@ -269,7 +272,13 @@ def audit(root, cdir=None):
         info = {"file": rel, "lines": len(lines), "bytes": size, "tokens_est": len(text) // 4}
         rep["files"].append(info)
         name = os.path.basename(p)
-        over(warn, rel, size, ALARM["project"])
+        # a list in ref/ is read on demand: soft alarm, like a skill reference
+        if os.sep + "ref" + os.sep in os.sep + rel:
+            if size > ALARM["project"]:
+                note(f"{rel}: {size / 1000:.1f} KB, over {ALARM['project'] / 1000:g} KB but read on demand "
+                     "(split only if it is read often)")
+        else:
+            over(warn, rel, size, ALARM["project"])
         if PLACEHOLDER.search(text):
             warn(f"{rel}: template placeholder left ({PLACEHOLDER.search(text).group(0)}); fill it or remove the line")
         for i, line in enumerate(raw.splitlines(), 1):
@@ -293,8 +302,14 @@ def audit(root, cdir=None):
             if len(norm) >= 40 and "progress.md" not in norm:
                 seen.setdefault(norm, set()).add(rel)
     for norm, where in seen.items():
-        # family rules copied into each AGENTS.md for Codex: the one allowed copy
-        if len(where) > 1 and not all(os.path.basename(w) == "AGENTS.md" for w in where):
+        # family rules copied into each AGENTS.md for Codex: the one allowed copy, also next to the
+        # family CLAUDE.md they come from (a folder above every copy)
+        agents = [w for w in where if os.path.basename(w) == "AGENTS.md"]
+        source = [w for w in where if w not in agents]
+        family = len(source) == 1 and os.path.basename(source[0]) == "CLAUDE.md" and agents and all(
+            (os.path.dirname(a) + os.sep).startswith(os.path.dirname(source[0]) + os.sep)
+            and os.path.dirname(a) != os.path.dirname(source[0]) for a in agents)
+        if len(where) > 1 and not family and len(agents) != len(where):
             warn(f"same line in {len(where)} files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
     for d in projects:
         if name_local(d) and git_shares(d):
@@ -303,7 +318,7 @@ def audit(root, cdir=None):
         rel = os.path.relpath(d, root)
         prog = os.path.join(d, "PROGRESS.md")
         if d != root and not os.path.exists(prog) and not name_local(d):
-            warn(f"{rel}: CLAUDE.md without PROGRESS.md")
+            note(f"{rel}: CLAUDE.md without PROGRESS.md (fine if nothing is open)")
         if os.path.exists(prog) and newest_work(d) > os.stat(prog).st_mtime + STALE_DAYS * 86400:
             warn(f"{rel}/PROGRESS.md: older than the work in this folder by over {STALE_DAYS} days "
                  "(update it at the end of each session: say 'save')")
@@ -335,7 +350,7 @@ def audit(root, cdir=None):
     if root.startswith(icloud):
         for d, dirs, _ in os.walk(root):
             if ".git" in dirs:
-                warn(f"{os.path.relpath(d, root)}: git repository inside iCloud (risk of corruption)")
+                note(f"{os.path.relpath(d, root)}: git repository inside iCloud (risk of corruption)")
             dirs[:] = [x for x in dirs if x not in SKIP]
     # Claude reads AGENTS.md only when no CLAUDE.md exists in the folder or above it.
     for p in files:
@@ -426,9 +441,9 @@ def main(argv):
         print(__doc__)
         return 2
     if args:
-        rep = audit(args[0], opts.get("--claude-dir") or conf)
+        rep = audit(args[0], opts.get("--claude-dir") or conf, not_projects=(conf,))
     else:
-        rep = {"root": None, "errors": [], "warnings": [], "files": [], "projects": 0, "startup_tokens_est": {}}
+        rep = {"root": None, "errors": [], "warnings": [], "notes": [], "files": [], "projects": 0, "startup_tokens_est": {}}
     if conf:
         audit_config(conf, rep)
     if args:
@@ -456,9 +471,11 @@ def main(argv):
         for e in rep["errors"]:
             print(f"error: {e}")
         for w in rep["warnings"]:
-            print(f"warning: {w}")
+            print(f"to fix: {w}")
+        for n in rep["notes"]:
+            print(f"for info (may stay): {n}")
         if not rep["errors"] and not rep["warnings"]:
-            print("[workspace-atomic] all clean")
+            print("[workspace-atomic] nothing to fix" + (" (all clean)" if not rep["notes"] else ""))
     return 1 if rep["errors"] else 0
 
 

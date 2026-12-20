@@ -315,6 +315,47 @@ class FakeHome(unittest.TestCase):
         self.assertNotIn("cfg: CLAUDE.md without PROGRESS.md", out)
         self.assertNotIn("INDEX.md missing", out)  # one index for the projects is enough
 
+    def test_audit_to_fix_vs_for_info(self):
+        """Lot 13: what may stay (nothing open, a long list read on demand, the config folder) is for info;
+        a skill over its alarm stays to fix."""
+        h = self.home
+        write(f"{h}/cfg/CLAUDE.md", "# global")
+        write(f"{h}/cfg/skills/mine/SKILL.md", "---\nname: mine\ndescription: x\n---\n" + "m" * 8000)
+        write(f"{h}/Work/INDEX.md", "- a")
+        write(f"{h}/Work/a/CLAUDE.md", "# a")
+        write(f"{h}/Work/job/CLAUDE.md", "# job")
+        write(f"{h}/Work/job/PROGRESS.md", "- [ ] open")
+        write(f"{h}/Work/job/ref/Applications.md", "- 2026-12-01 Acme\n" * 400)
+        code, out = run(AUDIT, h, "--home", h, "--config", f"{h}/cfg", "--claude-dir", f"{h}/.claude", "--json")
+        rep = json.loads(out)
+        w, n = "\n".join(rep["warnings"]), "\n".join(rep["notes"])
+        self.assertIn("skills/mine/SKILL.md", w)
+        self.assertIn("Work/a: CLAUDE.md without PROGRESS.md", n)
+        self.assertIn("Applications.md", n)
+        self.assertNotIn("Applications.md", w)
+        self.assertNotIn("without PROGRESS", w)
+        self.assertNotIn("cfg: CLAUDE.md", w + n)  # config folder given with --claude-dir too: still not a project
+        code, out = run(AUDIT, h, "--home", h, "--config", f"{h}/cfg", "--claude-dir", f"{h}/.claude")
+        self.assertIn("to fix: ", out)
+        self.assertIn("for info (may stay): ", out)
+
+    def test_audit_family_rule_with_codex_copies(self):
+        """Lot 13: a family rule in Work/CLAUDE.md, copied into each AGENTS.md below it, is not a duplicate;
+        the same line in the global or a sibling project still is."""
+        r = self.root
+        rule = "- Clients: invoices through Stripe, 30% deposit before work starts.\n"
+        write(f"{r}/INDEX.md", "- a\n- b")
+        write(f"{r}/Work/CLAUDE.md", "# Clients\n" + rule)
+        write(f"{r}/Work/PROGRESS.md", "- [ ] x")
+        for p in ("a", "b"):
+            write(f"{r}/Work/{p}/AGENTS.md", f"# {p}\n" + rule)
+            write(f"{r}/Work/{p}/PROGRESS.md", "- [ ] x")
+        code, out = run(AUDIT, r)
+        self.assertNotIn("same line", out)
+        write(f"{r}/Work/a/CLAUDE.md", "# a\n" + rule)  # a project copy for Claude: a real duplicate
+        code, out = run(AUDIT, r)
+        self.assertIn("to fix: same line in 4 files", out)
+
     def test_audit_lists_notes_elsewhere(self):
         h = self.home
         write(f"{h}/Work/a/CLAUDE.md", "# a")
@@ -895,7 +936,7 @@ class FakeHome(unittest.TestCase):
         self.assertIn("config/CLAUDE.md: 4.1 KB, over its 4 KB alarm", w)
         self.assertIn("description 42", w)
         self.assertIn("output-styles/s.md: 2.5 KB, over its 2 KB alarm", w)
-        self.assertIn("1 reference file(s) over 6 KB", w)
+        self.assertIn("1 reference file(s) over 6 KB", "\n".join(rep["notes"]))  # soft: for info
         self.assertIn("same line in 2 config files", w)
         self.assertNotIn("theirs", w)  # third-party: listed, never flagged
         self.assertEqual(sorted(rep["config"]["third_party"]), ["plug", "theirs"])
