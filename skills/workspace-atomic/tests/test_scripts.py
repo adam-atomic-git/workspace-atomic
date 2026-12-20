@@ -235,6 +235,86 @@ class FakeHome(unittest.TestCase):
         self.assertTrue(os.path.isdir(f"{self.root}/.context-ladder"))
         self.assertIn("kept:", out)
 
+    # keep: a copy before changing a note that already exists
+    def test_keep_outside_tidy(self):
+        g = f"{self.home}/.claude/CLAUDE.md"
+        write(g, "original rules")
+        code, out = self.m("keep", g)
+        self.assertEqual(code, 0, out)
+        journal = out.split("Journal: ")[1].split("\n")[0]
+        self.assertTrue(journal.startswith(f"{self.home}/.workspace-atomic/"))
+        write(g, "cleaned once")
+        code, out = self.m("keep", g)  # a second copy never replaces the original
+        write(g, "cleaned twice")
+        code, out = self.m("undo", journal)
+        self.assertIn("would restore", out)
+        self.assertEqual(read(g), "cleaned twice")  # dry run changes nothing
+        code, out = self.m("undo", journal, "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(read(g), "original rules")
+        trashed = [read(os.path.join(self.home, ".Trash", f)) for f in os.listdir(f"{self.home}/.Trash")]
+        self.assertIn("cleaned twice", trashed)  # the changed version is not lost
+
+    def test_keep_inside_tidy(self):
+        write(f"{self.home}/Desktop/mon appli/CLAUDE.md", "old card")
+        code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
+        journal = out.strip().split("Journal: ")[1]
+        note = f"{self.root}/Produits/Mon appli/CLAUDE.md"
+        code, out = self.m("keep", note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(journal, out)
+        write(note, "new card")
+        code, out = run(MIGRATE, "undo", journal, "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(read(f"{self.home}/Desktop/mon appli/CLAUDE.md"), "old card")
+        self.assertFalse(os.path.exists(self.root))  # the copy does not keep the tidy folder alive
+
+    def test_keep_through_link_missing_note_missing_copy(self):
+        h = self.home
+        write(f"{h}/notes/target.md", "orig")
+        os.symlink(f"{h}/notes/target.md", f"{h}/notes/link.md")
+        code, out = self.m("keep", f"{h}/notes/link.md")
+        journal = out.split("Journal: ")[1].split("\n")[0]
+        write(f"{h}/notes/target.md", "edited")
+        write(f"{h}/notes/gone.md", "gone")
+        self.m("keep", f"{h}/notes/gone.md")
+        os.remove(f"{h}/notes/gone.md")  # moved or removed on purpose since: never brought back silently
+        code, out = self.m("undo", journal, "--yes")
+        self.assertTrue(os.path.islink(f"{h}/notes/link.md"))
+        self.assertEqual(read(f"{h}/notes/target.md"), "orig")
+        self.assertFalse(os.path.exists(f"{h}/notes/gone.md"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("no longer", out)
+        write(f"{h}/notes/x.md", "x")
+        code, out = self.m("keep", f"{h}/notes/x.md")
+        j2 = json.loads(read(journal))
+        b = [k["backup"] for k in j2["kept_files"] if k["path"].endswith("x.md")][0]
+        os.remove(b)
+        write(f"{h}/notes/x.md", "y")
+        code, out = self.m("undo", journal, "--yes")  # a lost copy is said, never a crash
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("Traceback", out)
+
+    def test_keep_note_created_by_tidy(self):
+        code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
+        write(f"{self.root}/INDEX.md", "index")
+        self.m("created", f"{self.root}/INDEX.md")
+        code, out = self.m("keep", f"{self.root}/INDEX.md")
+        self.assertEqual(code, 0, out)
+        self.assertIn("created by the tidy", out)
+
+    def test_audit_config_is_not_a_project(self):
+        h = self.home
+        write(f"{h}/cfg/CLAUDE.md", "# global")
+        write(f"{h}/Desktop/etsy/CLAUDE.md", "# a")
+        write(f"{h}/Desktop/etsy/PROGRESS.md", "# a")
+        write(f"{h}/Documents/bank/CLAUDE.md", "# b")
+        write(f"{h}/Documents/bank/PROGRESS.md", "# b")
+        write(f"{h}/Documents/INDEX.md", "- bank\n- etsy")
+        code, out = run(AUDIT, h, "--home", h, "--config", f"{h}/cfg")
+        self.assertNotIn("cfg: CLAUDE.md without PROGRESS.md", out)
+        self.assertNotIn("INDEX.md missing", out)  # one index for the projects is enough
+
     def test_audit_lists_notes_elsewhere(self):
         h = self.home
         write(f"{h}/Work/a/CLAUDE.md", "# a")

@@ -17,6 +17,8 @@ For the person: a drawer per project, with an index card on top that Claude read
 6. **No secrets in notes** (keys, passwords, bank details): say where they belong instead (password manager, keychain) and write at most "Wi-Fi password: in the password manager".
 7. **Lost or tired person** ("I don't get it", "forget it"): stop, say in one line what changed (often nothing), offer the smallest step (one project) or leave it.
 8. **Writing a note**: in that file, merge repeated lines and remove what is outdated in the same write (asking to note is the yes), then say so in one line. Never just offer a cleanup of a file under its alarm: each new conversation would offer it again.
+9. **Copy first**: before rewriting, cleaning or moving lines out of a note that already exists (global `CLAUDE.md` included, outside git), `python3 scripts/migrate.py keep <files>`; give the journal it prints: `migrate.py undo <journal>` puts the notes back. Adding one line needs no copy.
+10. **Audit last**: when the work is done, run the audit again; fix each warning or say in one line why it stays. Not done before that.
 
 ## First: look, then propose
 - Unless the request says it, look before asking (read only): folders they name or `ls ~ ~/Desktop ~/Documents`, iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs`), OneDrive or Google Drive, `git log --format=%an | sort -u` in code, an `AGENTS.md`.

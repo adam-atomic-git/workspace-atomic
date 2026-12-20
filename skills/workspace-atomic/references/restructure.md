@@ -7,7 +7,7 @@ The alarm is a ceiling, not a goal: a file well under it is never "filled up".
 ## Before: measure and protect
 1. Audit projects and config together: `python3 scripts/audit.py <projects folder> --config ~/.claude` (or `$CLAUDE_CONFIG_DIR`). Find every place projects live yourself, even when only the config or one folder was named: `ls ~ ~/Desktop ~/Documents`, iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs`), then `find <place> -maxdepth 4 -name CLAUDE.md -o -name PROGRESS.md -o -name AGENTS.md`; one audit per place. The global `CLAUDE.md` is read in every conversation: in the plan first when Claude is slow. Note sizes and the estimated tokens at every start: that is "before".
 2. Who reads this file? `grep -rl "<file name>"` in hooks, scripts, `settings.json`, other notes. A hook may inject one of its sections, another tool may read it through a link (Codex reads `AGENTS.md`, often a link to `CLAUDE.md`): those lines stay, or the reader changes in the same step.
-3. Copy every file you will touch, outside git, to `<folder>/.workspace-atomic/backup-YYYY-MM-DD/` (dashes: a slash would make subfolders) (files in git: git keeps them). A secret in a copy (key, password): replace its value with `[removed]` there too and say so; otherwise the backup keeps what you took out.
+3. Copy every file you will touch, outside git (files in git: git keeps them): `python3 scripts/migrate.py keep <files>`. Inside a tidied folder the copy joins that tidy's journal; elsewhere (global `CLAUDE.md`) `~/.workspace-atomic/journal-kept-<date>.json`. `migrate.py undo <journal>` puts the notes back (the version changed since goes to the Trash). A secret in a copy (key, password): replace its value with `[removed]` in the copy it printed and say so; otherwise the backup keeps what you took out.
 
 ## The 5 steps, in this order
 Stop as soon as the file is under its alarm; finish the step you are in.
@@ -39,5 +39,5 @@ Stop as soon as the file is under its alarm; finish the step you are in.
 - **Removed list**: every line not kept anywhere, shown to the person with the reason ("Claude finds it in package.json"). Nothing disappears silently.
 - For each moved fact: `grep -rn "<key words>"` finds it in its new place.
 - A rule moved to a file Claude loads later: check it is still read when needed (new conversation in that folder, ask about the rule; or `claude -p "what does your memory say about X?"` from there).
-- Audit again: sizes and tokens "after". In Claude Code, `/context` in a new conversation shows what fills the context, before and after.
+- Audit again: sizes and tokens "after"; each warning fixed, or one line saying why it stays (a project without `AGENTS.md` copy: create it). In Claude Code, `/context` in a new conversation shows what fills the context, before and after.
 - Report: one table per file (size before → after, where each block went), then the removed list.

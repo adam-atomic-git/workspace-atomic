@@ -251,6 +251,7 @@ def audit(root, cdir=None):
     rep = {"root": root, "errors": [], "warnings": [], "files": []}
     err, warn = rep["errors"].append, rep["warnings"].append
     files, projects = find_memory(root)
+    projects = {d for d in projects if os.path.realpath(d) != cdir}  # the config folder is not a project
     seen = {}
     for p in files:
         rel = os.path.relpath(p, root)
@@ -323,6 +324,11 @@ def audit(root, cdir=None):
             if cur == root or not cur.startswith(root):
                 break
             cur = os.path.dirname(cur)
+        for d in subs:  # projects in several places (Desktop and Documents): one index above any of them is enough
+            cur = os.path.dirname(d)
+            while not has_index and cur.startswith(root) and cur != root:
+                has_index = os.path.exists(os.path.join(cur, "INDEX.md"))
+                cur = os.path.dirname(cur)
         if not has_index:
             warn("INDEX.md missing in the projects folder (one line per project)")
     icloud = os.path.join(os.path.expanduser("~"), "Library", "Mobile Documents")
@@ -420,7 +426,7 @@ def main(argv):
         print(__doc__)
         return 2
     if args:
-        rep = audit(args[0], opts.get("--claude-dir"))
+        rep = audit(args[0], opts.get("--claude-dir") or conf)
     else:
         rep = {"root": None, "errors": [], "warnings": [], "files": [], "projects": 0, "startup_tokens_est": {}}
     if conf:

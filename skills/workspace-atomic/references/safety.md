@@ -30,4 +30,5 @@ Sources: Apple, "Allow apps to use your Documents folder" (support.apple.com/gui
 
 ## Undo
 Every `apply` writes a journal (JSON) before the first move and after each step, including links and Claude history. `migrate.py undo <journal>` puts everything back in reverse order, refuses when the original place is taken again, and handles a move interrupted halfway (state `moving`). `apply` stops at the first failed move; links and history follow only the moves that happened. Links are repointed in one step (never a moment without the link).
+`keep <files>` copies notes before they change (tidy journal, else `~/.workspace-atomic/journal-kept-<date>.json`); undo puts them back and sends the version changed since to the Trash.
 `wikilinks --yes` copies every note it changes to `<folder>/.context-ladder/wikilinks-<date>/` and writes a journal; undo restores them, except a note edited since (left as is, original kept).

@@ -10,10 +10,12 @@ Commands
                                              --private: one CLAUDE.local.md instead, kept out of git (team projects)
   created   FILE...                          record notes written by hand after a tidy (INDEX.md, guide):
                                              undo sends them to the Trash too
+  keep      FILE...                          copy notes before changing them: in a tidied folder into its journal,
+                                             else into ~/.workspace-atomic/journal-kept-<date>.json; undo puts them back
   wikilinks DIR [--yes]                      convert [[wikilinks]] to relative markdown links (dry run without --yes)
 
 Global options: --home DIR (tests), --claude-dir DIR (default: $CLAUDE_CONFIG_DIR or ~/.claude).
-scan, check, apply and undo need macOS; init and wikilinks work on any system.
+scan, check, apply and undo need macOS; init, keep and wikilinks work on any system.
 Python 3.8+, standard library only. Exit code 0 = fine, 1 = errors found, 2 = bad usage.
 """
 import argparse
@@ -810,6 +812,11 @@ def cmd_undo(args):
         fn()
         write_journal(args.journal, journal)
 
+    errs += restore_kept(journal, act)  # notes copied before a change: first, while still at their place
+    if journal.get("kind") == "kept":
+        log("dry run, add --yes to put the notes back" if not args.yes else f"undo finished, {errs} error(s)")
+        return 1 if errs else 0
+
     for c in journal.get("created_files", []):  # notes the tidy wrote: first, while still at their place
         if c.get("state") == "undone" or not os.path.lexists(c["path"]):
             continue
@@ -882,7 +889,8 @@ def cmd_undo(args):
         if d == root:
             ladder = os.path.join(root, ".context-ladder")
             left.discard(ladder)
-            others = set(os.listdir(ladder)) - {os.path.basename(args.journal)} if os.path.isdir(ladder) else set()
+            mine = {os.path.basename(args.journal), journal.get("kept_dir")}
+            others = set(os.listdir(ladder)) - mine if os.path.isdir(ladder) else set()
             if others:  # other journals or backups (wikilinks): never hidden in the Trash
                 log(f"kept: {root} (its .context-ladder holds other journals or backups)")
                 continue
@@ -1003,6 +1011,86 @@ def cmd_created(args):
             print(f"recorded for undo: {os.path.abspath(p)}")
         else:
             print(f"no tidy journal above {p}: nothing to record")
+    return 1 if errs else 0
+
+
+def restore_kept(journal, act):
+    """Put back notes copied by `keep`; the version changed since goes to the Trash, never lost."""
+    errs = 0
+    for k in journal.get("kept_files", []):
+        if k.get("state") != "kept":
+            continue
+        if not os.path.isfile(k["backup"]):
+            log(f"error: the copy is gone, note left as is: {k['path']} (copy was {k['backup']})")
+            errs += 1
+            continue
+        if not os.path.isfile(k["path"]):  # moved or removed on purpose since: never brought back silently
+            log(f"error: note no longer at its place, left as is (original kept in {k['backup']}): {k['path']}")
+            errs += 1
+            continue
+        with open(k["path"], "rb") as fh, open(k["backup"], "rb") as fb:
+            if sha(fh.read()) == sha(fb.read()):
+                continue  # never changed, or already back
+        def back(k=k):
+            to_trash(k["path"], journal)
+            shutil.copy2(k["backup"], k["path"])
+            k["state"] = "undone"
+        act(f"restore the note as it was before: {k['path']} (the version changed since goes to the Trash)", back)
+    return errs
+
+
+def cmd_keep(args):
+    """Copy notes before changing them, so undo can put them back exactly."""
+    errs, stamp = 0, dt.datetime.now().strftime("%Y%m%d")
+    for p in args.files:
+        path = os.path.realpath(p)  # a link: keep the note it points to, the link stays a link
+        if not os.path.isfile(path):
+            log(f"error: not a file: {p}")
+            errs += 1
+            continue
+        j = tidy_journal(path)
+        if j:
+            with open(j, encoding="utf-8") as f:
+                journal = json.load(f)
+            if any(c["path"] == path for c in journal.get("created_files", [])):
+                print(f"no copy needed, created by the tidy (undo removes it): {path}")
+                continue
+            journal.setdefault("kept_dir", "kept-" + os.path.basename(j)[len("journal-"):-len(".json")])
+            bdir = os.path.join(os.path.dirname(j), journal["kept_dir"])
+            root = journal.get("root") or os.path.dirname(os.path.dirname(j))
+            rel = os.path.relpath(path, root) if inside(path, root) else path.lstrip(os.sep)
+        else:
+            base = os.path.join(home_dir(args), ".workspace-atomic")
+            j = os.path.join(base, f"journal-kept-{stamp}.json")
+            if os.path.isfile(j):
+                with open(j, encoding="utf-8") as f:
+                    journal = json.load(f)
+            else:
+                journal = {"kind": "kept", "home": home_dir(args), "kept_files": []}
+            bdir = os.path.join(base, f"kept-{stamp}")
+            rel = path.lstrip(os.sep)
+            for other in sorted(glob.glob(os.path.join(base, "journal-kept-*.json"))):  # kept another day
+                with open(other, encoding="utf-8") as f:
+                    if any(k["path"] == path and k.get("state") == "kept" for k in json.load(f).get("kept_files", [])):
+                        j = other
+                        with open(j, encoding="utf-8") as f2:
+                            journal = json.load(f2)
+                        break
+        files = journal.setdefault("kept_files", [])
+        old = next((k for k in files if k["path"] == path and k.get("state") == "kept"), None)
+        if old:
+            print(f"already kept (first copy stays the original): {old['backup']}")
+        else:
+            b = os.path.join(bdir, rel)
+            if os.path.lexists(b):
+                b += "." + dt.datetime.now().strftime("%H%M%S%f")
+            os.makedirs(os.path.dirname(b), exist_ok=True)
+            shutil.copy2(path, b)
+            files.append({"path": path, "backup": b, "state": "kept"})
+            os.makedirs(os.path.dirname(j), exist_ok=True)
+            write_journal(j, journal)
+            print(f"kept: {path}  ->  {b}")
+        print(f"Journal: {j}")
     return 1 if errs else 0
 
 
@@ -1175,6 +1263,7 @@ def main(argv=None):
     s = sub.add_parser("undo", description="Without --yes: dry run, prints what goes back where and what stays. Show that to the person in plain words and wait. Add --yes only after their explicit yes to that list: a request to undo is not that yes."); s.add_argument("journal"); s.add_argument("--yes", action="store_true", help="only after the person said yes to the dry run"); s.set_defaults(f=cmd_undo)
     s = sub.add_parser("init"); s.add_argument("--private", action="store_true"); s.add_argument("project"); s.set_defaults(f=cmd_init)
     s = sub.add_parser("created"); s.add_argument("files", nargs="+"); s.set_defaults(f=cmd_created)
+    s = sub.add_parser("keep"); s.add_argument("files", nargs="+"); s.set_defaults(f=cmd_keep)
     s = sub.add_parser("wikilinks"); s.add_argument("dir"); s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_wikilinks)
     args = ap.parse_args(argv)
     if args.cmd in ("scan", "check", "apply", "undo") and sys.platform != "darwin":
