@@ -11,15 +11,16 @@ Asking for memory ("make it remember", "set it up") is already the yes: write th
    Same rule in several projects of one kind (all clients): one `CLAUDE.md` in the family folder (`Clients/CLAUDE.md`), copies removed. No family file without a real rule.
    The family rules are plain text in that `CLAUDE.md`, never an `@import` of a file above the project: Claude may skip an import from outside the folder it was started in. Codex reads `AGENTS.md` only from the git root down: when they use Codex, the family rules are copied into the `AGENTS.md` of every project of that family, created if missing (without one, Codex sees no family rule). This is the one allowed copy: the family `CLAUDE.md` says so in one line, so a change or a new project updates every copy.
 5. Work only in the cloud or in apps: one new folder per project, a line saying where the work lives.
-6. Several AI tools on the same project (Codex, Cursor, Gemini…): `AGENTS.md` holds the shared rules; `CLAUDE.md` = `@AGENTS.md` + Claude-only lines, both in the same project folder.
+6. Several AI tools on the same project: `AGENTS.md` holds the shared rules, `CLAUDE.md` = `@AGENTS.md` + Claude-only lines, both in the project folder ([ai-tools.md](ai-tools.md), also for ChatGPT and Perplexity).
 7. **Auto memory** (Claude's own `MEMORY.md`, on by default, one per git repository): `audit.py` shows it. Offer to move what is stable into `CLAUDE.md` or `PROGRESS.md` (one list, one yes), each line then removed from `MEMORY.md`: one place; leave the setting as it is unless they ask.
-8. End with 4 habits, 5 lines max: **start Claude inside the project folder** (terminal: `cd` then `claude`; app: choose that folder), or memory is never read; say **"save"** before leaving; ask **"where do I put this?"**; a finished task is removed.
+8. End with 4 habits, 5 lines max: **start Claude inside the project folder** (terminal: `cd` then `claude`; app: choose that folder), or memory is never read; Claude updates `PROGRESS.md` by itself as the work goes, **"save"** makes sure before leaving; ask **"where do I put this?"**; a finished task is removed.
 
 ## Team memory
 Signs: other authors in `git log`, a committed `CLAUDE.md`, a company remote.
 `python3 scripts/migrate.py init --private <folder>`: one `CLAUDE.local.md` (their rules, where we are, open tasks), kept out of git by `.git/info/exclude`, which is never shared. A rule for the whole team: write the line for them to propose.
 
 ## Save
+Never wait for the word: a task finished or a decision made is written at once. That habit lives in the card ("Read also: `PROGRESS.md`…; update it as soon as…, without being asked"): an older card without it gets it the next time you write in it (alone, not a team's file).
 End of session ("save", "we stop here"): in `PROGRESS.md` (or `CLAUDE.local.md`) the "where we are" line replaced (one line, not a log), finished tasks removed, new ones added; today's decisions go to `CLAUDE.md` with their reason, never repeated in `PROGRESS.md`. Then 3 lines on what changed.
 
 ## Writing memory files

@@ -16,6 +16,10 @@ MIGRATE = os.path.join(ROOT, "scripts", "migrate.py")
 AUDIT = os.path.join(ROOT, "scripts", "audit.py")
 
 
+# variables of the real session that would lead a script out of the fake home
+REAL_MAC = {"CLAUDE_CODE_SESSION_ID", "CODEX_HOME", "COPILOT_HOME", "VIBE_HOME"}
+
+
 def set_shared(path):
     """Mark a folder the way macOS marks an iCloud folder shared with other people."""
     import ctypes, plistlib
@@ -28,7 +32,7 @@ def run(script, *args, cwd=None, env=None):
     if script == AUDIT and "--home" not in args:  # never scan the real home folder
         env = {"HOME": tempfile.gettempdir() + "/no-such-home", **(env or {})}
     r = subprocess.run([sys.executable, script, *args], capture_output=True, text=True, timeout=60, cwd=cwd,
-                       env={**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}, **(env or {})})
+                       env={**{k: v for k, v in os.environ.items() if k not in REAL_MAC}, **(env or {})})
     return r.returncode, r.stdout + r.stderr
 
 
@@ -1086,6 +1090,128 @@ class FakeHome(unittest.TestCase):
         import audit, hook_check
         self.assertEqual(hook_check.ALARM, audit.ALARM["project"])
         self.assertIn(f"= {audit.ALARM['global']}, {audit.ALARM['project']}", read(f"{ROOT}/tests/hooks_ref/size_alarm.py"))
+
+    # 1.3: false secret alerts, other AIs
+    def test_secret_lines(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from audit import has_secret
+        real = ["api_key = abcdefghijklmnop", "password: Soleil-2026-Bleu", "mot de passe : soleil2026",
+                "password: sunshine", "- **Mot de passe** : Soleil-2026", "- **Password:** Soleil-2026",
+                '"api_key": "a8f7d6e5c4b3"', "token: `a8f7d6e5c4b3a2`", "Token : Ab3/xY9+kLm2==",
+                "password: /Tr0ub4dor&3", "secret=hunter2hunter2 for the server", "password: SunShineDay for the Wi-Fi",
+                "key sk-abcdefghij0123456789", "ghp_abcdefghijklmnopqrstuv", "AKIAABCDEFGHIJKLMNOP",
+                "password: in the vault, token: a8f7d6e5c4b3", "api_key: abcdefghijklmnop then restart",
+                "password: `Soleil 2026 Bleu`, token: `a8f7d6e5c4b3`", "password: sunshine (Wi-Fi)",
+                "password: $ecret2024", "password: $Abcdef123!", "password: [Xy12abCD99", "password: /x9Kq2/Lm8Pz",
+                "password: Sunshine for the wifi", "mot de passe : chocolat, wifi du bureau", "password: sunshine is ours",
+                "password: `mysqldump -u root -pHunter2abc shop`", "password: `correct horse battery`",
+                "token: `curl -H \"Authorization: Bearer eyJhbGciOiJIUzI1\" https://x.io`",
+                "password: ask password: Hunter2abc", "password: token: Hunter2abc",
+                "API key: abcdefghijklmnop", "Cl\u00e9 API : abcdefghijklmnop", "secret_key: abcdefghijklmnop", "mdp : Soleil2024!",
+                "passwd=Soleil2024", "Mot de passe wifi : Soleil2024!", "**Password (Gmail):** Soleil2024!",
+                "| password | Soleil2024! |", "le mot de passe est Soleil2024!", "token: Bearer abcdefghijklmnop",
+                'password: "my long phrase 2024"', "password: `mysql -u root -pSoleil/2024!`",
+                "password: `curl -u admin:SoleilRouge! https://x.fr`", "password: `cat horse battery staple`",
+                "postgres://admin:Soleil2024!@db.example.com/x", "-----BEGIN RSA " + "PRIVATE KEY-----"]
+        real += [head + "Ab3" * 12 for head in ("github" + "_pat_", "gh" + "o_", "glp" + "at-", "sk" + "_live_", "AI" + "za", "xo" + "xb-")]
+        false = ["mot de passe : demander avec insistance, pas ici", "Token : `/Users/me/.agents/secrets/some.env`. Compte : x",
+                 "mot de passe : `security -a 'me' -s \"x\"`", "password: ~/.secrets/site.env", "token = $SITE_TOKEN",
+                 "token: ${{ secrets.SITE_TOKEN }}", "password: <your-password>", "api_key: [removed]", "password: ********",
+                 "Wi-Fi password: in the password manager", "secret: C:\\Users\\me\\keys\\site.env",
+                 "see task-management-dashboard-v2", "token: process.env.SITE_TOKEN", "password: {{password}}",
+                 "token: `gh auth token`", "password: `pass show wifi`", "api_key: OPENAI_API_KEY", "password: %PASSWORD%",
+                 "password: YOUR_PASSWORD", "secret: config/secrets.yml", "mot de passe : Bitwarden", "password: required.",
+                 "avec mot de passe : r\u00e9gularise ensuite", "mot de passe oubli\u00e9 : corriger le lien", "the password is stored elsewhere",
+                 "| password | in the vault |", "password: `cat ~/.secrets/site.txt`", "postgres://user:$DB_PASSWORD@db.example.com",
+                 'password: "ask the client first"', "https://example.com:8443/@me", "pwd: /Users/me/site",
+                 "Clé API : uniquement dans le coffre"]
+        self.assertEqual([x for x in real if not has_secret(x)], [], "secrets missed")
+        self.assertEqual([x for x in false if has_secret(x)], [], "false alerts")
+
+    def test_other_ai_tools(self):
+        """--config also looks at the global rules of the other AIs of this computer."""
+        h, c = self.home, f"{self.home}/.claude"
+        shared = "- Always answer in French, with short sentences and no jargon.\n"
+        write(f"{c}/CLAUDE.md", shared)
+        os.makedirs(f"{h}/.codex")
+        os.symlink(f"{c}/CLAUDE.md", f"{h}/.codex/AGENTS.md")
+        write(f"{h}/.gemini/GEMINI.md", shared + "g" * 2500)
+        write(f"{h}/.gemini/config/AGENTS.md", "h" * 2500)
+        write(f"{h}/.vibe/AGENTS.md", "# Rules\npassword: Soleil-2026\n")
+        os.makedirs(f"{h}/.copilot/logs")
+        code, out = run(AUDIT, "--config", c, "--home", h, "--json")
+        rep = json.loads(out)
+        tools = {t["name"]: t for t in rep["ai_tools"]}
+        self.assertEqual(sorted(tools), ["Codex", "Gemini", "Mistral Vibe"])
+        self.assertTrue(tools["Codex"]["same_as_claude"])
+        w, e, n = ("\n".join(rep[k]) for k in ("warnings", "errors", "notes"))
+        self.assertRegex(w, r"Gemini: 5\.\d KB of global rules, over its 4 KB alarm")  # its files add up
+        self.assertIn("Mistral Vibe", e)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Codex", w + e + n)  # a link to Claude's file: nothing to say
+        self.assertIn("Gemini repeats 1 line(s)", n)
+        self.assertRegex(n, r"without global rules.*Copilot")
+        code, out = run(AUDIT, "--config", c, "--home", h)
+        self.assertIn("other AIs with global rules here: Codex (same file as Claude), Gemini, Mistral Vibe", out)
+
+    def test_other_ai_broken_link(self):
+        """Two names of one file count once. A link to a missing file: one clear error, not "folder without rules" as well."""
+        h, c = self.home, f"{self.home}/.claude"
+        write(f"{c}/CLAUDE.md", "- Short answers.\n")
+        write(f"{h}/shared.md", "s" * 2500)
+        os.makedirs(f"{h}/.gemini")
+        for n in ("GEMINI.md", "AGENTS.md"):
+            os.symlink(f"{h}/shared.md", f"{h}/.gemini/{n}")
+        os.makedirs(f"{h}/.copilot")
+        os.symlink(f"{h}/gone.md", f"{h}/.copilot/copilot-instructions.md")
+        code, out = run(AUDIT, "--config", c, "--home", h, "--json")
+        rep = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("link to a missing file", "\n".join(rep["errors"]))
+        self.assertNotIn("without global rules", "\n".join(rep["notes"]))
+        self.assertNotIn("Gemini", "\n".join(rep["warnings"]))
+
+    def test_backup_path_on_windows(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from migrate import below
+        self.assertEqual(below("/Users/me/a.md"), "Users/me/a.md")
+        self.assertEqual(below("C:\\Users\\me\\a.md"), "C\\Users\\me\\a.md")
+
+    def test_codex_override_and_home_variable(self):
+        """Codex reads AGENTS.override.md instead of AGENTS.md, an empty one is skipped, CODEX_HOME moves the folder."""
+        h, c = self.home, f"{self.home}/.claude"
+        write(f"{c}/CLAUDE.md", "- x\n")
+        write(f"{h}/.codex/AGENTS.md", "a" * 5000)
+        write(f"{h}/.codex/AGENTS.override.md", "b" * 10)
+        self.assertNotIn("over its", run(AUDIT, "--config", c, "--home", h)[1])
+        write(f"{h}/.codex/AGENTS.override.md", "\n")
+        self.assertIn("Codex: 5.0 KB", run(AUDIT, "--config", c, "--home", h)[1])
+        write(f"{h}/elsewhere/AGENTS.md", "c" * 7000)
+        out = run(AUDIT, "--config", c, env={"HOME": h, "CODEX_HOME": f"{h}/elsewhere"})[1]
+        self.assertIn("Codex: 7.0 KB", out)
+
+    def test_project_files_of_other_ais(self):
+        write(f"{self.root}/Shop/GEMINI.md", "g" * 7000)
+        write(f"{self.root}/Shop/.github/copilot-instructions.md", "password: Soleil-2026\n")
+        out = run(AUDIT, self.root)[1]
+        self.assertIn("Shop/GEMINI.md: 7.0 KB, over", out)
+        self.assertIn("copilot-instructions.md:1: looks like a secret", out)
+
+    def test_card_updates_itself(self):
+        """The project card tells Claude to update PROGRESS.md without waiting for "save"."""
+        run(MIGRATE, "--home", self.home, "init", f"{self.home}/Desktop/mon appli")
+        self.assertRegex(read(f"{self.home}/Desktop/mon appli/CLAUDE.md"), r"PROGRESS\.md.*without being asked")
+
+    def test_skill_files_within_alarm(self):
+        """The skill keeps its own rules: SKILL.md, description and the notes read at each use stay under their alarm."""
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import audit
+        text = read(f"{ROOT}/SKILL.md")
+        self.assertLessEqual(len(text.encode()), audit.ALARM["skill"])
+        self.assertLessEqual(len(audit.frontmatter(text)), audit.ALARM["description"])
+        for f in ("welcome", "ai-tools"):
+            self.assertLessEqual(os.path.getsize(f"{ROOT}/references/{f}.md"), audit.ALARM["reference"], f)
+            self.assertIn(f"references/{f}.md", text)
 
 
 if __name__ == "__main__":

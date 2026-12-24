@@ -32,3 +32,13 @@ Source pages show no date: the date is when they were read.
 | Skill name + description are loaded at startup in every conversation (~100 tokens per skill); description max 1,024 characters; SKILL.md body under 5k tokens. | platform.claude.com/docs/en/agents-and-tools/agent-skills/overview | 14/12/2026 |
 | Skills in claude.ai and the Claude apps (chat) run in an isolated sandbox: no access to the person's own folders. This skill needs Claude Code (or another surface with local files). | support.claude.com/en/articles/12512180, 12111783 | 14/12/2026 |
 | macOS ships no working Python 3: `/usr/bin/python3` asks to install the Command Line Tools first. | developer.apple.com/forums/thread/703091; docs.python.org/3/using/mac.html | 14/12/2026 |
+| Codex: `~/.codex/AGENTS.override.md`, else `AGENTS.md` (`CODEX_HOME` moves the folder); project files from the git root to the current folder; 32 KiB in all (`project_doc_max_bytes`). | learn.chatgpt.com/docs/agent-configuration/agents-md | 24/12/2026 |
+| Google Antigravity: `~/.gemini/GEMINI.md`, `~/.gemini/AGENTS.md`, the same two in `~/.gemini/config/`, `config/rules/*.md`, all combined; project `AGENTS.md` or `GEMINI.md`. | antigravity.google/docs/rules | 24/12/2026 |
+| Gemini CLI: replaced by Antigravity CLI on 18/06/2026 for the unpaid tier and Google One; reads `GEMINI.md`, other names through `context.fileName`; `@file` imports. | geminicli.com/docs/cli/gemini-md | 24/12/2026 |
+| Copilot CLI: `~/.copilot/copilot-instructions.md`, `~/.copilot/instructions/**/*.instructions.md` (`COPILOT_HOME`); project `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`. | docs.github.com (Copilot CLI, custom instructions) | 24/12/2026 |
+| Cursor: User Rules in the app (Customize → Rules); project `.cursor/rules/*.mdc` and `AGENTS.md`. Its docs now sit on docs.grok.com. | docs.grok.com/build/agents-window/rules | 24/12/2026 |
+| Windsurf's docs lead to Devin Local: `~/.devin/global_rules.md`, `~/.devin/rules/*.md`; project `AGENTS.md`, `.devin/rules/*.md`. | docs.devin.ai/desktop/devin-local/customizations | 24/12/2026 |
+| Mistral Vibe: `~/.vibe/AGENTS.md` (`VIBE_HOME`), every `AGENTS.md` up to the trusted folder. | docs.mistral.ai/vibe/code/cli/agents | 24/12/2026 |
+| Perplexity: Project instructions up to 8,000 characters. | perplexity.ai/help-center, "What are Projects" | 24/12/2026 |
+| ChatGPT: custom instructions 1,500 characters (Free, Go), 5,000 (Plus, Pro, Business, Enterprise, Edu); a project's instructions override them. | help.openai.com, articles 8096356 and 10169521 | 24/12/2026 |
+| Gemini app: Gems become skills from November 2026 on personal Google accounts. | support.google.com/gemini/answer/15146780 | 24/12/2026 |

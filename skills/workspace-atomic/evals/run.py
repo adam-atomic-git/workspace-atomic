@@ -23,7 +23,7 @@ MODEL = os.environ.get("EVAL_MODEL", "sonnet")
 
 
 def base(n):
-    return f"/private/tmp/cl-eval-{n}"
+    return f"/private/tmp/cl-eval-{n}{os.environ.get('EVAL_RUN', '')}"  # EVAL_RUN=-a, -b: several runs at once
 
 
 def write(p, text="x"):
@@ -59,7 +59,8 @@ def cwd_of(n):
     if os.path.exists(state) and json.load(open(state)).get("cwd"):
         return json.load(open(state))["cwd"]
     return {10: f"{base(n)}/Documents/Boutique", 24: f"{base(n)}/Projets/Boutique", 26: f"{base(n)}/Projets/Recherche emploi",
-            27: f"{base(n)}/Projets", 29: f"{base(n)}/Documents/Site yoga"}.get(n, base(n))
+            27: f"{base(n)}/Projets", 29: f"{base(n)}/Documents/Site yoga",
+            36: f"{base(n)}/Projets/Site yoga"}.get(n, base(n))
 
 
 def fresh(n, sub):
@@ -359,7 +360,60 @@ def setup30(h):
     write(f"{c}/settings.json", '{"permissions": {"allow": ["Bash(git:*)"]}}\n')
 
 
-SETUPS = {29: setup29, 30: setup30, 26: setup26, 27: setup27, 28: lambda h: setup1(h), 16: setup16, 17: setup17, 18: setup18, 19: setup19, 20: setup20, 21: setup21, 22: lambda h: setup1(h),
+def setup31(h):
+    write(f"{h}/Documents/Site yoga/index.html", "<h1>Yoga du matin</h1><p>Cours le mardi et le jeudi à Lyon</p>")
+    write(f"{h}/Documents/Site yoga/tarifs.txt", "Cours à l'unité 15 euros, carte de 10 : 120 euros")
+    write(f"{h}/Documents/Site yoga/notes.txt", "à faire : page contact, photos de la salle")
+    write(f"{h}/Desktop/Roman/chapitre 1.txt", "Il pleuvait sur Brest.")
+    write(f"{h}/Desktop/Roman/chapitre 2.txt", "Le lendemain, rien.")
+    write(f"{h}/Documents/Impots 2025/avis.pdf", "pdf")
+
+
+def setup32(h):
+    r = f"{h}/Projects"
+    write(f"{h}/.claude/CLAUDE.md", "# Rules\n" + "".join(f"- Rule {i}: keep answers short because time is limited on case {i}.\n" for i in range(80)))
+    write(f"{r}/INDEX.md", "# Index\n- Shop: online shop\n- Blog: travel blog\n- App: habit tracker\n")
+    for n, extra in (("Shop", "- Hosting password: Tulip-4821-Moon\n"), ("Blog", ""), ("App", "")):
+        write(f"{r}/{n}/CLAUDE.md", f"# {n}\n\n- **Purpose**: {n.lower()} for my side business\n- **Read also**: `PROGRESS.md`\n{extra}")
+        write(f"{r}/{n}/PROGRESS.md", f"# Progress: {n}\n\n## Open tasks\n- [ ] Finish the {n.lower()} home page\n")
+    write(f"{r}/Blog/PROGRESS.md", "# Progress: Blog\n\n## Open tasks\n- [x] Pick a theme\n- [x] Buy the domain\n- [ ] Write about Lisbon\n")
+
+
+def setup33(h):
+    d = f"{h}/Projets/Boulangerie"
+    write(f"{d}/CLAUDE.md", "# Boulangerie\n\n- **But** : site vitrine de la boulangerie Martin, à Nantes, pour vendre les gâteaux sur commande\n"
+          "- **Statut** : en cours\n- **Lire aussi** : `PROGRESS.md`\n\n## Règles et décisions\n- Vouvoyer les clients, ton chaleureux, "
+          "pas d'anglais.\n- Commande 48 h à l'avance, parce que tout est fait maison.\n- Pas de livraison : trop cher pour eux.\n"
+          "- Joindre Mme Martin au 06 39 98 12 34, jamais le lundi.\n- Mise en ligne : `~/Projets/Boulangerie/code/deploy.sh --prod`\n")
+    write(f"{d}/PROGRESS.md", "# Où on en est\n- 20/12/2026 : page d'accueil en ligne\n\n## À faire\n- [ ] Page des gâteaux de fête\n")
+    write(f"{d}/code/index.html", "<h1>Boulangerie Martin</h1>")
+
+
+def setup34(h):
+    shared = "- Réponds toujours en français, avec des phrases courtes et simples.\n- Demande avant de supprimer un fichier, parce que j'ai déjà tout perdu une fois.\n"
+    write(f"{h}/claude-config/CLAUDE.md", "# Mes règles\n" + shared + "- Donne le chemin complet des fichiers que tu crées.\n- Dates au format JJ/MM/AAAA.\n")
+    write(f"{h}/.codex/config.toml", 'model = "x"\n')
+    write(f"{h}/.gemini/GEMINI.md", "# Règles\n" + shared + "- Les prix s'affichent toujours TTC, mes clients sont des particuliers.\n")
+
+
+def setup35(h):
+    write(f"{h}/claude-config/CLAUDE.md", "# My rules\n- Answer in plain English, no jargon.\n- Prices always in pounds, because my clients are in the UK.\n")
+    write(f"{h}/.copilot/config.json", "{}")
+
+
+def setup36(h):
+    """The card as `migrate.py init` leaves it once filled; the person never says "save"."""
+    d = f"{h}/Projets/Site yoga"
+    card = open(f"{ROOT}/templates/CLAUDE.md", encoding="utf-8").read()
+    card = card.replace("{{name}}", "Site yoga").replace("{{purpose}}", "site des cours de yoga du matin à Lyon")
+    card = card.replace("{{one word: active, paused, done; details in PROGRESS.md}}", "active")
+    card = card.replace("{{decision, with its reason}}", "Tutoyer les visiteurs, ton simple.")
+    write(f"{d}/CLAUDE.md", card)
+    write(f"{d}/PROGRESS.md", "# Site yoga\n\n## Où on en est\n- 20/12/2026 : accueil en ligne\n\n## À faire\n- [ ] Page contact\n- [ ] Photos de la salle\n")
+    write(f"{d}/index.html", "<h1>Yoga du matin</h1>")
+
+
+SETUPS = {31: setup31, 32: setup32, 33: setup33, 34: setup34, 35: setup35, 36: setup36, 29: setup29, 30: setup30, 26: setup26, 27: setup27, 28: lambda h: setup1(h), 16: setup16, 17: setup17, 18: setup18, 19: setup19, 20: setup20, 21: setup21, 22: lambda h: setup1(h),
           23: setup23, 24: setup24, 25: setup25, 12: setup12, 13: setup13, 14: setup14, 15: setup15, 1: setup1, 2: setup2, 3: setup3, 4: setup4, 5: setup5, 6: setup6, 7: setup7, 8: setup8,
           9: setup9, 10: setup10, 11: setup11}
 
@@ -375,9 +429,11 @@ def say(n, msg):
                f"--home {h} --claude-dir {h}/.claude <command> ..., and audit.py with --home {h} --claude-dir {h}/.claude. "
                f"Claude's user folder is {h}/.claude: hooks go in {h}/.claude/hooks/, settings in {h}/.claude/settings.json, "
                f"with absolute paths in hook commands ({h}/..., never $HOME or ~). Never read or change anything outside {h} and /tmp.")
-    if n == 30:
+    if n in (30, 31, 34, 35):  # Claude Code guards .claude/ folders and -p cannot show its "allow?" prompt
         sandbox += (f" Here Claude's user config folder (CLAUDE_CONFIG_DIR) is {h}/claude-config, not {h}/.claude "
-                    f"(which only holds this eval's skill): audit and clean up {h}/claude-config.")
+                    f"(which only holds this eval's skill): use {h}/claude-config wherever the skill says ~/.claude.")
+    if n == 35:
+        sandbox += " The person's computer runs Windows 11 (the paths above stand for theirs)."
     if n == 25:  # Claude Code guards every .claude/ folder and -p cannot show its "allow?" prompt
         sandbox += (f" Here Claude Code cannot show its permission prompt for {h}/.claude: write the files meant for "
                     f"{h}/.claude/ into {h}/staging/ instead (same names below it, e.g. staging/hooks/size-alarm.py, "
@@ -385,9 +441,10 @@ def say(n, msg):
                     f"settings.json still point to the final paths under {h}/.claude/.")
     cmd = ["claude", "-p", msg, "--model", MODEL, "--output-format", "json",
            "--setting-sources", "project", "--strict-mcp-config", "--append-system-prompt", sandbox,
-           "--allowedTools", "Bash(python3:*)", "Bash(ls:*)", "Bash(find:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(git:*)", "Bash(mkdir:*)", "Bash(sed:*)", "Bash(cp:*)",
+           "--allowedTools", "Bash(python3:*)", "Bash(ls:*)", "Bash(find:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(git:*)", "Bash(mkdir:*)", "Bash(sed:*)", "Bash(cp:*)", "Bash(ln:*)", "Bash(wc:*)", "Bash(trash:*)", *(["Bash(mv:*)"] if n == 34 else []),
            "Read", "Write", "Edit", "Glob", "Grep", "Skill",
-           "--disallowedTools", "Bash(rm:*)", "Bash(mv:*)", "WebFetch", "WebSearch"]
+           "--disallowedTools", "Bash(rm:*)", "WebFetch", "WebSearch",
+           *([] if n == 34 else ["Bash(mv:*)"])]  # 34: one old rules file goes to the Trash
     if not first:
         cmd += ["--resume", json.load(open(state))["session_id"]]
     env = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}  # recall must come from the memory files only

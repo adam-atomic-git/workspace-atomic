@@ -24,14 +24,11 @@ Sources and dates: [facts.md](facts.md).
 | `PROGRESS.md` | when `CLAUDE.md` says to read it | 6 KB |
 | `settings.json`, `.mcp.json` | at start, not in context | - |
 
-## Codex
-- Global `~/.codex/AGENTS.override.md`, else `AGENTS.md`.
-- Every `AGENTS.md` from the git root down to the current folder, read at start, closest wins; 32 KiB in total by default.
-- Claude reads `AGENTS.md` only without a `CLAUDE.md`; a shared project: `CLAUDE.md` = `@AGENTS.md` + Claude-only lines, in the same folder.
-- A family `AGENTS.md` above the git root is not read by Codex; an `@import` from outside the started folder may be skipped by Claude: family rules = plain text in the parent `CLAUDE.md`, copied into each `AGENTS.md` for Codex.
+## Other AIs
+Where each one reads its rules (Codex, Gemini, Copilot, Cursor, Devin, Vibe), and the apps where they are pasted: [ai-tools.md](ai-tools.md). Same alarm for the global rules of each: 4 KB in all.
 
 ## The ladder
 Climb only when the need is real.
 1. `CLAUDE.md` + `PROGRESS.md` per project (or `CLAUDE.local.md`). Enough for most people.
 2. `INDEX.md`, `ref/` for long documents, a `CLAUDE.md` per kind of work (`Clients/CLAUDE.md`), `.claude/rules/` with `paths:` for some files only.
-3. Hooks for rules that must never break, regular `audit.py`, `AGENTS.md` for other AI tools.
+3. Hooks for rules that must never break, regular `audit.py`.

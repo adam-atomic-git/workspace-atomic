@@ -1,14 +1,24 @@
 # workspace-atomic
 
-A Claude Code plugin (one skill) that gives Claude a clear, short memory for each of your projects, wherever they live. On a Mac, it can also tidy scattered work folders into one folder of projects.
+A Claude Code plugin (one skill) that gives Claude a clear, short memory for each of your projects, wherever they live, and shares it with your other AIs. On a Mac, it can also tidy scattered work folders into one folder of projects.
 
 **English** · [Français](#français)
+
+## Start here
+
+[Install it](#install), then tell Claude:
+
+> Help me get started with workspace-atomic
+
+Claude looks at your projects and at its own folder without changing anything, tells you what it found, and offers to set up one project. You answer yes or no. Next time you open that project, ask "where are we?" and it knows.
 
 ## What it does
 
 It looks at your folders first (read only), then makes one proposal you answer with yes or no: for example, a memory card in each of your 12 client folders, nothing moved.
 
-- **Memory in place** (any system): each project gets a `CLAUDE.md` (lasting rules) and a `PROGRESS.md` (what's open). Nothing moves.
+- **Memory in place**: each project gets a `CLAUDE.md` (lasting rules) and a `PROGRESS.md` (what's open). Nothing moves.
+  Claude updates `PROGRESS.md` as the work goes, without being asked.
+- **The AI's own folder**: checks the global rules Claude reads in every project, and those of your other AIs (too long, repeated, a password left in them).
 - **Team project**: your own notes go to `CLAUDE.local.md`, kept out of git; the team's files stay untouched.
 - **Tidy** (macOS only), described below.
 
@@ -23,6 +33,18 @@ It looks at your folders first (read only), then makes one proposal you answer w
 
 It never touches shared folders (found automatically), photo, music or mail libraries, folders apps rely on (Zoom, Adobe, Calibre…), `Library`, or anything that looks personal (health, ID papers, bank, taxes). A folder with personal papers inside moves only after you say yes for it. Before moving, it tells you what changes: a folder leaving iCloud Drive is no longer on your iPhone, and files kept only in iCloud get downloaded first.
 
+## Your other AIs
+
+The skill runs in Claude Code and prepares the others from the same notes, so you write your rules once.
+
+| AI | How it gets your rules |
+|---|---|
+| Codex, Gemini (Antigravity, Gemini CLI), GitHub Copilot CLI, Devin (formerly Windsurf), Mistral Vibe | They read a file: one shared `AGENTS.md` per project, and one set of global rules |
+| Cursor | Reads the project's `AGENTS.md`; global rules are typed in the app |
+| Perplexity, ChatGPT, Gemini app | Claude writes a short card within the app's limit and tells you where to paste it |
+
+Ask: "I also use Codex and Perplexity on this project". The pasted card does not update itself: Claude notes where you pasted it and offers a new one when a rule changes.
+
 ## Install
 
 As a Claude Code plugin:
@@ -34,15 +56,17 @@ As a Claude Code plugin:
 
 Or copy the `skills/workspace-atomic` folder into `~/.claude/skills/`.
 
-Then ask Claude: "remember this project" or "tidy my work folders".
+Then ask Claude: "help me get started with workspace-atomic".
 
 ## Commands
 
 | Ask | What happens |
 |---|---|
+| help me get started | a look at your projects and your AI's folder, then a first project set up |
+| I also use Codex, Gemini, Perplexity... | the same rules in each AI, from one source |
 | remember, save | a `CLAUDE.md` and a `PROGRESS.md` per project, written right away |
 | where does this go? | the cheapest place for a rule or a note, then writes it there |
-| audit | checks sizes, duplicates, dead links, paths that no longer exist, projects never filled or named almost the same, and secrets, in your projects and in Claude's own config |
+| audit | checks sizes, duplicates, dead links, paths that no longer exist, projects never filled or named almost the same, and secrets, in your projects, in Claude's own config and in the global rules of your other AIs |
 | restructure | brings a file over its size alarm back under it, without losing anything |
 | walk test | sends an agent with no memory into a project: can it find where things stand in 3 notes? |
 | warn me | Claude writes a small hook for your computer, tests it, and asks before turning it on |
@@ -51,7 +75,7 @@ Then ask Claude: "remember this project" or "tidy my work folders".
 
 ## Requirements
 
-Claude Code (or a Claude app with access to your folders). Python 3, standard library only (on a Mac without it, macOS offers to install it: click Install). Tidy and undo need macOS; memory and audit work everywhere. On macOS, the first scan may ask for access to Desktop, Documents or Downloads: click Allow.
+Claude Code (or a Claude app with access to your folders). Python 3, standard library only (on a Mac without it, macOS offers to install it: click Install). Tidy and undo need macOS. Memory and audit are plain Python and should work on Windows and Linux, but have only been tested on a Mac so far. On macOS, the first scan may ask for access to Desktop, Documents or Downloads: click Allow.
 
 ## Tests
 
@@ -61,13 +85,23 @@ Claude Code (or a Claude app with access to your folders). Python 3, standard li
 
 ## Français
 
-Un skill Claude qui donne à Claude une mémoire courte et claire pour chacun de tes projets, où qu'ils soient. Sur Mac, il peut aussi ranger les dossiers de travail éparpillés dans un seul dossier de projets.
+Un skill Claude Code qui donne à Claude une mémoire courte et claire pour chacun de tes projets, où qu'ils soient, et la partage avec tes autres IA. Sur Mac, il peut aussi ranger les dossiers de travail éparpillés dans un seul dossier de projets.
+
+### Par où commencer
+
+[Installe-le](#installer), puis dis à Claude :
+
+> Aide-moi à démarrer avec workspace-atomic
+
+Claude regarde tes projets et son propre dossier sans rien modifier, te dit ce qu'il a trouvé et te propose de préparer un projet. Tu réponds oui ou non. La prochaine fois que tu ouvres ce projet, demande « où on en est ? » : il le sait.
 
 ### Ce qu'il fait
 
 Il regarde d'abord tes dossiers (sans rien toucher), puis te fait une seule proposition, à laquelle tu réponds oui ou non : par exemple, une fiche mémoire dans chacun de tes 12 dossiers clients, sans rien déplacer.
 
-- **Mémoire sur place** (tout système) : chaque projet reçoit un `CLAUDE.md` (règles durables) et un `PROGRESS.md` (ce qui reste à faire). Rien ne bouge.
+- **Mémoire sur place** : chaque projet reçoit un `CLAUDE.md` (règles durables) et un `PROGRESS.md` (ce qui reste à faire). Rien ne bouge.
+  Claude met `PROGRESS.md` à jour au fil du travail, sans qu'on le lui demande.
+- **Le dossier de l'IA** : il vérifie les règles générales que Claude lit dans tous tes projets, et celles de tes autres IA (trop longues, répétées, un mot de passe oublié dedans).
 - **Projet d'équipe** : tes notes à toi vont dans `CLAUDE.local.md`, gardé hors de git ; les fichiers de l'équipe ne sont pas touchés.
 - **Rangement** (Mac seulement), décrit ci-dessous.
 
@@ -82,6 +116,18 @@ Il regarde d'abord tes dossiers (sans rien toucher), puis te fait une seule prop
 
 Il ne touche jamais aux dossiers partagés (repérés tout seul), aux bibliothèques photo, musique ou mail, aux dossiers dont une app a besoin (Zoom, Adobe, Calibre…), à `Library`, ni à ce qui a l'air personnel (santé, papiers d'identité, banque, impôts). Un dossier qui contient des papiers perso ne bouge qu'après ton oui pour lui. Avant de déplacer, il te dit ce qui change : un dossier qui sort d'iCloud Drive n'est plus sur ton iPhone, et les fichiers gardés seulement dans iCloud sont téléchargés d'abord.
 
+### Tes autres IA
+
+Le skill tourne dans Claude Code et prépare les autres à partir des mêmes notes : tu écris tes règles une seule fois.
+
+| IA | Comment elle reçoit tes règles |
+|---|---|
+| Codex, Gemini (Antigravity, Gemini CLI), GitHub Copilot CLI, Devin (ex-Windsurf), Mistral Vibe | Elles lisent un fichier : un `AGENTS.md` commun par projet, et une seule série de règles générales |
+| Cursor | Lit l'`AGENTS.md` du projet ; les règles générales se tapent dans l'app |
+| Perplexity, ChatGPT, app Gemini | Claude écrit une fiche courte, dans la limite de l'app, et te dit où la coller |
+
+Demande : « j'utilise aussi Codex et Perplexity sur ce projet ». La fiche collée ne se met pas à jour toute seule : Claude note où tu l'as collée et t'en propose une nouvelle quand une règle change.
+
 ### Installer
 
 En plugin Claude Code :
@@ -93,7 +139,9 @@ En plugin Claude Code :
 
 Ou copier le dossier `skills/workspace-atomic` dans `~/.claude/skills/`.
 
-Puis demander à Claude : « souviens-toi de ce projet » ou « range mes dossiers de travail ».
+Puis dire à Claude : « aide-moi à démarrer avec workspace-atomic ».
+
+Il faut Python 3 (sur un Mac qui ne l'a pas, macOS propose de l'installer : clique sur Installer). Le rangement et son annulation demandent un Mac. La mémoire et le contrôle devraient marcher sur Windows et Linux, mais n'ont été testés que sur Mac pour l'instant.
 
 ### Tests
 

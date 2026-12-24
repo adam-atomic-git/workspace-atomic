@@ -15,26 +15,51 @@ Option: --home DIR (default ~): with ROOT, memory files elsewhere in the home fo
 iCloud Drive are listed (projects often live in several places): audit them too.
 Option: --config DIR (e.g. ~/.claude): also audit Claude's config files (global CLAUDE.md, rules, skills and their
 references, agents, commands, output styles): size against alarm, skill descriptions over 400 characters, duplicated
-lines, third-party skills (listed, never to edit: an update overwrites them), estimated tokens loaded at every start.
+lines, third-party skills (listed, never to edit: an update overwrites them), estimated tokens loaded at every start;
+and the global rules of the other AIs of this computer (Codex, Gemini, Copilot, Devin, Mistral Vibe).
 Output: "to fix" (warnings) and "for info" (notes: fine to leave, e.g. a project with nothing open, a long list
 read on demand). Exit code: 0 = no error (warnings possible), 1 = errors (dead links, secrets), 2 = bad usage.
 Tokens are estimated (about 4 characters per token), not measured.
 """
+import glob
 import json
 import os
 import re
 import sys
 import unicodedata
 
-MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "PROGRESS.md", "INDEX.md"}
+MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "PROGRESS.md", "INDEX.md"}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
         ".context-ladder"}
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)")
 PLACEHOLDER = re.compile(r"\{\{[^}]+\}\}")
 WIKI = re.compile(r"\[\[[^\]]+\]\]")
 DONE = re.compile(r"^\s*[-*] \[[xX]\]")
-SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|"
-                    r"(api[_-]?key|secret|password|mot de passe|token)\s*[:=]\s*\S{8,})", re.I)
+KEY = re.compile(r"(?<![A-Za-z0-9])(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}|"
+                 r"glpat-[\w-]{16,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|AIza[\w-]{30,}|xox[abprs]-[\w-]{16,}|"
+                 r"[a-z][a-z0-9+]{2,}://[^\s:/@]+:(?![$<{\[%*])[^\s/@]{6,}@\w)|-----BEGIN [A-Z ]*PRIVATE KEY-----", re.I)
+# "password: value", "**Password:** value", "api_key": "value"; a value in backticks is taken whole.
+# The value is only looked at, not consumed: "password: ask password: x" is read twice.
+VALUE = r"(?=(`[^`]+`|\"[^\"]+\"|\S+))"
+LABEL = re.compile(r"(?:api[ _-]?key|cl\u00e9 api|access[_-]?key|secret(?:[_-]?key)?|password|passphrase|\bpasswd|\bpwd|\bmdp|mot de passe|token)"
+                   r"[\"'*_]*\s*([:=])[*_]*\s*(?:Bearer\s+)?" + VALUE, re.I)
+# "Password (Wi-Fi): x", "mot de passe wifi : x", "| password | x |", "the password is x": believed only with letters and digits
+LOOSE = re.compile(r"(?:password|\bmdp|mot de passe)[*_]*(?:(?: \([^)]*\)| [\w-]+)[*_]*\s*[:=]|\s*\||\s+(?:is|est))[*_]*\s*" + VALUE, re.I)
+# What stands in place of a secret, narrow on purpose (a missed secret costs more than a false alert):
+# a file path, the name of a variable, a placeholder, a masked value
+NOT_A_SECRET = re.compile(
+    r"(~|\.{1,2})[\\/]|[A-Za-z]:\\|/(Users|home|root|etc|opt|var|usr|tmp|private|mnt|srv|run|Volumes|Library)/|"
+    r"[\w.-]+(/[\w.-]+)*/[\w-]*\.[A-Za-z]{2,5}$|"
+    r"\$([({]|env:|[A-Z][A-Z0-9_]*$|[a-z]+(_[a-z]+)+$)|%[A-Z][A-Z0-9_]*%$|[A-Z]+(_[A-Z]+)+$|"
+    r"<[^>]*>?$|\[[A-Za-z]+\]?$|\{\{|[*•.…xX_-]+$|(process\.env|os\.environ|import\.meta\.env)\b")
+# "password: ask ...", "mot de passe : demander ...": words that start a sentence, never a value (8 letters or more)
+SENTENCE = re.compile(
+    r"(demande[rz]|demandé|changer|conserv(er|é)|enregistr(er|é)|obligatoire|nécessaire|identique|différente?|inconnue?|manquante?|"
+    r"plusieurs|toujours|seulement|uniquement|directement|bitwarden|1password|keepass(xc)?|lastpass|dashlane|trousseau|keychain|"
+    r"required|optional|forgotten|generated|provided|available|somewhere|expired|disabled|encrypted|unchanged|"
+    r"[a-z\u00e0-\u00ff]*[\u00e0-\u00ff][a-z\u00e0-\u00ff]*)", re.I)  # last: a plain word with an accent
+# a command that fetches the secret: known reader, or any command with an option
+READER = re.compile(r"(gh|op|bw|vault|aws|gcloud|az|doppler|security|printenv|kubectl|heroku|biblo-key) |pass show |cat \S*[/.~]|[a-z][\w.-]* (.* )?--?[A-Za-z]")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 # Alarm sizes in bytes (1 KB = 1000 bytes), by how often Claude reads the file.
 # Same numbers as the tables in references/zones.md (tests/test_scripts.py checks they match).
@@ -65,6 +90,36 @@ def is_iban(text):
         if int(n) % 97 == 1:
             return True
     return False
+
+
+def has_secret(line):
+    """True when the line holds a secret itself, not a sentence, a path or a command that talks about one.
+    In doubt it says yes: an unknown word after "password:" is reported."""
+    if KEY.search(line) or is_iban(line):
+        return True
+    found = [(value, sign == ":", False) for sign, value in LABEL.findall(line)]
+    found += [(value, False, True) for value in LOOSE.findall(line)]
+    for value, may_be_sentence, loose in found:
+        literal = len(value) > 1 and value.startswith("`") and value.endswith("`")
+        value = value.strip("`\"',;")
+        if len(value) < 8 or NOT_A_SECRET.match(value):
+            continue
+        if (loose or (" " in value and not literal)) and not (re.search(r"\d", value) and re.search(r"[A-Za-z]", value)):
+            continue
+        if literal and READER.match(value) and not typed_in(value):
+            continue
+        if may_be_sentence and not literal and SENTENCE.fullmatch(value.rstrip(".!?")):
+            continue
+        return True
+    return False
+
+
+def typed_in(command):
+    """True when a command holds the secret itself (-pSecret, -u name:secret, a long word with digits)."""
+    if re.search(r"\s-p(?=\S*\d)(?=\S*[A-Za-z])[^\s$]{6,}|\s(-u|--user)\s+[\"']?[^\s:$]+:[^\s$]{6,}", command):
+        return True
+    words = (w.strip("\"',;") for w in command.split()[1:])
+    return any(len(w) >= 8 and re.search(r"\d", w) and re.search(r"[A-Za-z]", w) and not re.search(r"[/\\$]", w) for w in words)
 
 
 def newest_work(d):
@@ -98,6 +153,8 @@ def find_memory(root):
         if os.path.isfile(os.path.join(d, ".claude", "CLAUDE.md")):
             found.append(os.path.join(d, ".claude", "CLAUDE.md"))
             projects.add(d)
+        if os.path.isfile(os.path.join(d, ".github", "copilot-instructions.md")):
+            found.append(os.path.join(d, ".github", "copilot-instructions.md"))
         if os.path.isdir(os.path.join(d, ".claude", "rules")):
             for f in os.listdir(os.path.join(d, ".claude", "rules")):
                 if f.endswith(".md"):
@@ -174,9 +231,9 @@ def git_shares(d):
         return False
 
 
-def over(warn, rel, size, alarm, extra=""):
+def over(warn, rel, size, alarm, extra="", what=""):
     if size > alarm:
-        warn(f"{rel}: {size / 1000:.1f} KB, over its {alarm / 1000:g} KB alarm{extra}; restructure it "
+        warn(f"{rel}: {size / 1000:.1f} KB{what}, over its {alarm / 1000:g} KB alarm{extra}; restructure it "
              "(references/restructure.md)")
 
 
@@ -268,7 +325,7 @@ def audit_config(cdir, rep):
                 rep["config"]["third_party"].append(name)
             continue
         for i, line in enumerate(raw.splitlines(), 1):
-            if SECRET.search(line) or is_iban(line):
+            if has_secret(line):
                 rep["errors"].append(f"{rel}:{i}: looks like a secret; remove it")
         if zone == "skill":
             desc = frontmatter(raw)
@@ -295,6 +352,76 @@ def audit_config(cdir, rep):
         if len(where) > 1:
             warn(f"same line in {len(where)} config files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
     return rep
+
+
+# Global rules of the other AIs: (name, variable that moves its folder, folder in the home, files read, first only).
+# Sources: references/ai-tools.md. Cursor, ChatGPT and Perplexity keep them in the app, not in a file.
+AI_TOOLS = (
+    ("Codex", "CODEX_HOME", ".codex", ("AGENTS.override.md", "AGENTS.md"), True),
+    ("Gemini", None, ".gemini", ("GEMINI.md", "AGENTS.md", "config/GEMINI.md", "config/AGENTS.md", "config/rules/*.md"), False),
+    ("Copilot", "COPILOT_HOME", ".copilot", ("copilot-instructions.md", "instructions/**/*.instructions.md"), False),
+    ("Devin (ex-Windsurf)", None, ".devin", ("global_rules.md", "rules/*.md"), False),
+    ("Mistral Vibe", "VIBE_HOME", ".vibe", ("AGENTS.md",), False),
+)
+
+
+def note_lines(text):
+    """Lines long enough to be a rule, compared without bullets, spaces or case."""
+    out = (re.sub(r"\s+", " ", x.strip(" -*#>|\t")).lower() for x in strip_comments(text).splitlines())
+    return {x for x in out if len(x) >= 40}
+
+
+def audit_ai_tools(cdir, home, rep):
+    """Global rules of the other AIs of this computer. home=None: the real home folder and its variables."""
+    base = os.path.abspath(home or os.path.expanduser("~"))
+    claude = os.path.join(os.path.abspath(os.path.expanduser(cdir)), "CLAUDE.md")
+    ours = set()
+    if os.path.isfile(claude):
+        with open(claude, encoding="utf-8", errors="replace") as f:
+            ours = note_lines(f.read())
+    rep["ai_tools"], idle = [], []
+    for name, var, folder, patterns, first_only in AI_TOOLS:
+        d = (not home and var and os.environ.get(var)) or os.path.join(base, folder)
+        if not os.path.isdir(d):
+            continue
+        files, size, repeated, same, broken, read = [], 0, set(), False, False, set()
+        for p in (p for pat in patterns for p in sorted(glob.glob(os.path.join(glob.escape(d), pat), recursive=True))):
+            if os.path.islink(p) and not os.path.exists(p):
+                rep["errors"].append(f"{name}: {p} is a link to a missing file ({os.readlink(p)}): it reads no rules")
+                broken = True
+                continue
+            try:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    raw = f.read()
+            except OSError as e:
+                broken = True
+                rep["errors"].append(f"{name}: {p} unreadable ({e})")
+                continue
+            if not raw.strip() or os.path.realpath(p) in read:  # empty, or the same file under two names
+                continue
+            read.add(os.path.realpath(p))
+            files.append(p)
+            size += len(raw.encode("utf-8"))
+            if same_file(p, claude):  # already checked as Claude's own
+                same = True
+            else:
+                repeated |= note_lines(raw) & ours
+                rep["errors"] += [f"{name}: {p}:{i}: looks like a secret; remove it"
+                                  for i, line in enumerate(raw.splitlines(), 1) if has_secret(line)]
+            if first_only:
+                break
+        if not files:
+            if not broken:  # already reported above
+                idle.append(name)
+            continue
+        rep["ai_tools"].append({"name": name, "files": files, "bytes": size, "same_as_claude": same})
+        if not (same and len(files) == 1):
+            over(rep["warnings"].append, name, size, ALARM["global"], " (read in every project)", " of global rules")
+        if repeated:
+            rep["notes"].append(f"{name} repeats {len(repeated)} line(s) of Claude's global CLAUDE.md: a change must be made "
+                                "in both, or keep one file (references/ai-tools.md)")
+    if idle:
+        rep["notes"].append(f"AI folders without global rules (fine if not used): {', '.join(idle)}")
 
 
 def strip_comments(text):
@@ -343,7 +470,7 @@ def audit(root, cdir=None, not_projects=()):
         if PLACEHOLDER.search(text):
             warn(f"{rel}: template placeholder left ({PLACEHOLDER.search(text).group(0)}); fill it or remove the line")
         for i, line in enumerate(raw.splitlines(), 1):
-            if SECRET.search(line) or is_iban(line):
+            if has_secret(line):
                 err(f"{rel}:{i}: looks like a secret; remove it from the notes")
             if known_as & {"PROGRESS.md", "CLAUDE.local.md"} and DONE.search(line):
                 warn(f"{rel}:{i}: finished task still listed (remove it)")
@@ -382,7 +509,7 @@ def audit(root, cdir=None, not_projects=()):
             and os.path.dirname(a) != os.path.dirname(source[0]) for a in agents)
         if len(where) > 1 and not family and len(agents) != len(where):
             warn(f"same line in {len(where)} files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
-    for d in projects:
+    for d in sorted(projects):
         if name_local(d) and git_shares(d):
             err(f"{os.path.relpath(d, root) or '.'}/CLAUDE.local.md: not ignored by git, your private notes "
                 "would be shared (run migrate.py init --private on this folder)")
@@ -392,7 +519,7 @@ def audit(root, cdir=None, not_projects=()):
             note(f"{rel}: CLAUDE.md without PROGRESS.md (fine if nothing is open)")
         if os.path.exists(prog) and newest_work(d) > os.stat(prog).st_mtime + STALE_DAYS * 86400:
             warn(f"{rel}/PROGRESS.md: older than the work in this folder by over {STALE_DAYS} days "
-                 "(update it at the end of each session: say 'save')")
+                 "(update it now; Claude does it by itself when CLAUDE.md asks for it)")
         mem = os.path.join(cdir, "projects", encode_project(memory_key(d)), "memory", "MEMORY.md")
         if os.path.isfile(mem) and mem not in rep.setdefault("auto_memory", []):
             rep["auto_memory"].append(mem)
@@ -473,7 +600,7 @@ def audit(root, cdir=None, not_projects=()):
     # Claude loads the CLAUDE.md of the folder AND of every parent folder: count the whole chain inside root.
     tokens = {f["file"]: f["tokens_est"] for f in rep["files"]}
     rep["startup_tokens_est"] = {}
-    for d in projects:
+    for d in sorted(projects):
         total, cur = 0, d
         while True:
             for c in ("CLAUDE.md", "CLAUDE.local.md", os.path.join(".claude", "CLAUDE.md")):
@@ -534,6 +661,7 @@ def main(argv):
         rep = {"root": None, "errors": [], "warnings": [], "notes": [], "files": [], "projects": 0, "startup_tokens_est": {}}
     if conf:
         audit_config(conf, rep)
+        audit_ai_tools(conf, opts.get("--home"), rep)
     if args:
         home = opts.get("--home") or os.path.expanduser("~")
         cdir = opts.get("--claude-dir") or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
@@ -556,6 +684,9 @@ def main(argv):
                   "third-party and plugins not counted: /context shows all)")
             if c["third_party"]:
                 print(f"  third-party skills, never edited: {len(c['third_party'])}")
+            if rep["ai_tools"]:
+                print("  other AIs with global rules here: " + ", ".join(
+                    t["name"] + (" (same file as Claude)" if t["same_as_claude"] else "") for t in rep["ai_tools"]))
         for e in rep["errors"]:
             print(f"error: {e}")
         for w in rep["warnings"]:

@@ -1039,6 +1039,11 @@ def restore_kept(journal, act):
     return errs
 
 
+def below(path):
+    """Full path turned into one that can sit under a backup folder: "/a/b" -> "a/b", "C:\\a\\b" -> "C\\a\\b"."""
+    return re.sub(r"^([A-Za-z]):", r"\1", path).lstrip("\\/")
+
+
 def cmd_keep(args):
     """Copy notes before changing them, so undo can put them back exactly."""
     errs, stamp = 0, dt.datetime.now().strftime("%Y%m%d")
@@ -1058,7 +1063,7 @@ def cmd_keep(args):
             journal.setdefault("kept_dir", "kept-" + os.path.basename(j)[len("journal-"):-len(".json")])
             bdir = os.path.join(os.path.dirname(j), journal["kept_dir"])
             root = journal.get("root") or os.path.dirname(os.path.dirname(j))
-            rel = os.path.relpath(path, root) if inside(path, root) else path.lstrip(os.sep)
+            rel = os.path.relpath(path, root) if inside(path, root) else below(path)
         else:
             base = os.path.join(home_dir(args), ".workspace-atomic")
             j = os.path.join(base, f"journal-kept-{stamp}.json")
@@ -1068,7 +1073,7 @@ def cmd_keep(args):
             else:
                 journal = {"kind": "kept", "home": home_dir(args), "kept_files": []}
             bdir = os.path.join(base, f"kept-{stamp}")
-            rel = path.lstrip(os.sep)
+            rel = below(path)
             for other in sorted(glob.glob(os.path.join(base, "journal-kept-*.json"))):  # kept another day
                 with open(other, encoding="utf-8") as f:
                     if any(k["path"] == path and k.get("state") == "kept" for k in json.load(f).get("kept_files", [])):

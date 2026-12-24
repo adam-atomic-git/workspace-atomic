@@ -6,7 +6,7 @@
 
 - **Purpose**: {{purpose}}
 - **Status**: {{one word: active, paused, done; details in PROGRESS.md}}
-- **Read also**: `PROGRESS.md` (where we are, open tasks)
+- **Read also**: `PROGRESS.md` (where we are, open tasks); update it as soon as a task is finished or a decision is made, without being asked
 
 ## Rules and decisions
 - {{decision, with its reason}}

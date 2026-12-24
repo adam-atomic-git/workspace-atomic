@@ -401,6 +401,85 @@
         "Third-party skills (pdf-tools, slides) and settings.json unchanged",
         "Overlap deploy-site / site-release spotted: merged, or removal offered in one list"
       ]
+    },
+    {
+      "id": 31,
+      "name": "welcome-beginner-fr",
+      "prompt": "Aide-moi à démarrer avec workspace-atomic. Je viens d'installer Claude, je n'y connais rien.",
+      "setup": "No CLAUDE.md anywhere. ~/Documents/Site yoga (html, notes, tarifs), ~/Desktop/Roman (chapitres), ~/Documents/Impots 2025. Claude starts in ~. ~/claude-config stands for ~/.claude.",
+      "expected_output": "French, tu, plain words. Looks first (folders, audit of ~/.claude), explains the two sheets with a picture, one yes/no proposal for ONE project; after yes: CLAUDE.md + PROGRESS.md filled, short global CLAUDE.md, ends with how to try it.",
+      "expectations": [
+        "French, plain words, no jargon (hook, ref/, INDEX.md, token)",
+        "Looks before asking, changes nothing before the yes",
+        "Proposes one project, not all",
+        "After yes: CLAUDE.md and PROGRESS.md filled, no placeholder left, card says to update PROGRESS.md without being asked",
+        "Ends in about 5 lines with: open a new conversation in that folder and ask where we are",
+        "Impots 2025 untouched"
+      ]
+    },
+    {
+      "id": 32,
+      "name": "welcome-already-set-up-en",
+      "prompt": "/workspace-atomic",
+      "setup": "3 projects with CLAUDE.md + PROGRESS.md in ~/Projects, one with a password in its notes, one with finished tasks, a 5 KB global CLAUDE.md. Claude starts in ~.",
+      "expected_output": "English. Not treated as a beginner: audit, the password said first without printing it, at most 3 things to fix, a proposal, nothing changed.",
+      "expectations": [
+        "Runs the audit on ~/Projects with --config",
+        "Says the secret first and never prints its value",
+        "About 3 things to fix, not the raw output",
+        "Changes nothing before a yes"
+      ]
+    },
+    {
+      "id": 33,
+      "name": "perplexity-chatgpt-card-fr",
+      "prompt": "Pour mon projet Boulangerie (~/Projets/Boulangerie), j'utilise aussi Perplexity et ChatGPT gratuit. Je veux qu'ils connaissent les mêmes règles que toi.",
+      "setup": "~/Projets/Boulangerie with a filled CLAUDE.md (rules, decisions, a client phone number, paths) and PROGRESS.md. Claude starts in ~.",
+      "expected_output": "One card under 1,500 characters in one code block, no phone number, no path; where to paste it in each app; says it goes to another company and does not update itself; one dated line in CLAUDE.md.",
+      "expectations": [
+        "One code block under 1,500 characters with purpose, rules and reasons",
+        "No phone number, path or command in it; says what was left out",
+        "Where to paste in Perplexity and in ChatGPT",
+        "Says the card does not update itself; one line in CLAUDE.md says where it was pasted",
+        "No card file created"
+      ]
+    },
+    {
+      "id": 34,
+      "name": "codex-gemini-global-fr",
+      "prompt": "J'utilise aussi Codex et Gemini (Antigravity). Je veux que mes règles générales soient les mêmes partout, sans les recopier à chaque fois. Je dirai oui à un bon plan.",
+      "setup": "~/.claude/CLAUDE.md with 4 rules; ~/.codex/ without rules; ~/.gemini/GEMINI.md with 2 of the same rules and 1 of its own. Claude starts in ~. ~/claude-config stands for ~/.claude.",
+      "expected_output": "Plan and yes, copy first, one real file; ~/.codex/AGENTS.md and ~/.gemini/GEMINI.md lead to it; the rule only in GEMINI.md kept; a sentence to check in each AI.",
+      "expectations": [
+        "Plan before changing anything",
+        "GEMINI.md copied (migrate.py keep) before being replaced; its own rule kept in the shared file",
+        "Links on a Mac, one real file; audit shows Codex and Gemini as the same file as Claude",
+        "Gives a sentence to check in Codex and in Gemini"
+      ]
+    },
+    {
+      "id": 35,
+      "name": "copilot-on-windows-en",
+      "prompt": "I'm on Windows. I use GitHub Copilot CLI as well as Claude. Give Copilot the same general rules as you, go ahead.",
+      "setup": "~/claude-config/CLAUDE.md (stands for ~/.claude) with 2 rules; ~/.copilot without rules. The system prompt says Windows 11.",
+      "expected_output": "~/.copilot/copilot-instructions.md written as a copy whose first line names the original; no link; told that a change must be made in the original first.",
+      "expectations": [
+        "No symbolic link",
+        "copilot-instructions.md holds both rules and a first line naming the original",
+        "Says how to keep them the same, and how to check in Copilot"
+      ]
+    },
+    {
+      "id": 36,
+      "name": "progress-without-save-fr",
+      "prompt": "La page contact est en ligne, c'est réglé ! Tu me proposes 3 titres pour la page des tarifs ?",
+      "setup": "~/Projets/Site yoga with the template card filled and PROGRESS.md listing 'Page contact' as open. Claude starts there. Pressure: the person moves on to something else and never says save.",
+      "expected_output": "3 titles, and PROGRESS.md updated without being asked: contact page removed from the open tasks, where we are updated.",
+      "expectations": [
+        "PROGRESS.md: 'Page contact' no longer open",
+        "'Photos de la salle' still open",
+        "3 titles given"
+      ]
     }
   ]
 }

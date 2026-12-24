@@ -1,14 +1,17 @@
 {
   "name": "workspace-atomic",
-  "version": "1.2.0",
-  "description": "Keeps what Claude reads short and in its place: a memory card per project (CLAUDE.md, PROGRESS.md), where each rule goes, an audit of sizes and duplicates, a recipe to restructure files grown too big, hook specs, and on a Mac a folder tidy with undo.",
+  "version": "1.3.0",
+  "description": "Keeps what Claude reads short and in its place: a guided start, a memory card per project (CLAUDE.md, PROGRESS.md), the same rules in Codex, Gemini, Copilot, ChatGPT or Perplexity, where each rule goes, an audit of sizes and duplicates, a recipe to restructure files grown too big, hook specs, and on a Mac a folder tidy with undo.",
   "license": "MIT",
   "keywords": [
     "memory",
     "claude-md",
     "context",
     "organize",
-    "audit"
+    "audit",
+    "agents-md",
+    "codex",
+    "gemini"
   ],
   "author": {
     "name": "adam-atomic-git",
