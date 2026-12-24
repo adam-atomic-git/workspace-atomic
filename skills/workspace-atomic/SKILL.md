@@ -16,7 +16,7 @@ For the person: a drawer per project, with an index card on top that Claude read
 5. **A team's files are not theirs alone**: in a shared project, personal notes go to `CLAUDE.local.md`; the team's `CLAUDE.md` and `.gitignore` stay untouched unless the team agreed.
 6. **No secrets in notes** (keys, passwords, bank details): say where they belong instead (password manager, keychain) and write at most "Wi-Fi password: in the password manager".
 7. **Lost or tired person** ("I don't get it", "forget it"): stop, say in one line what changed (often nothing), offer the smallest step (one project) or leave it.
-8. **Writing a note**: in that file, merge repeated lines and remove what is outdated in the same write (asking to note is the yes), then say so in one line. Never just offer a cleanup of a file under its alarm: each new conversation would offer it again.
+8. **Writing a note**: in that file, merge repeated lines and remove what is outdated in the same write (asking to note is the yes), then say so in one line. Never just offer a cleanup of a file under its alarm: each new conversation would offer it again. **Version online, store state, release date: `PROGRESS.md` only** (team project: `CLAUDE.local.md`); a number found in `CLAUDE.md` is replaced by "see `PROGRESS.md`", never updated there.
 9. **Copy first**: before rewriting, cleaning or moving lines out of a note that already exists (global `CLAUDE.md` included, outside git), `python3 scripts/migrate.py keep <files>`; give the journal it prints: `migrate.py undo <journal>` puts the notes back. Adding one line needs no copy.
 10. **Audit last**: when the work is done, run the audit again; fix every "to fix" line (none left = done); "for info" lines may stay, one short sentence for all of them.
 

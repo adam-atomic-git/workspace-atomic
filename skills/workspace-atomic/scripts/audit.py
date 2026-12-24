@@ -6,8 +6,10 @@ Reports: memory files over their alarm size (bytes, by how often Claude reads th
 dead relative links, leftover [[wikilinks]], finished tasks still in PROGRESS.md, projects without
 PROGRESS.md, missing INDEX.md, AGENTS.md hidden by a CLAUDE.md, symbolic links (Claude's Edit/Write refuse them), git inside iCloud,
 lines that look like secrets (keys, passwords, IBAN), CLAUDE.local.md that git would commit, template placeholders
-never filled ({{...}}), PROGRESS.md older than the project's work (not updated at the end of sessions), auto memory
+never filled ({{...}}), a path in backticks that does not exist, a project card never filled, projects with almost
+the same name, PROGRESS.md older than the project's work (not updated at the end of sessions), auto memory
 (MEMORY.md written by Claude itself) to review.
+A link to a note is the same file, not a copy: read once, under its real name. Templates of a skill are skipped.
 Option: --claude-dir DIR (default $CLAUDE_CONFIG_DIR or ~/.claude), where Claude keeps auto memory.
 Option: --home DIR (default ~): with ROOT, memory files elsewhere in the home folder, Desktop, Documents and
 iCloud Drive are listed (projects often live in several places): audit them too.
@@ -22,6 +24,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "PROGRESS.md", "INDEX.md"}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
@@ -38,6 +41,16 @@ IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"
 ALARM = {"global": 4000, "project": 6000, "skill": 6000, "reference": 6000, "agent": 6000, "command": 6000,
          "output_style": 2000, "description": 400}
 STALE_DAYS = 14
+CODE = re.compile(r"`([^`\n]+)`")
+NOT_A_PATH = re.compile(r"[*?<>{}$|…]|\.\.\.|\bN\b")  # pattern, placeholder or command, not one file
+# "**Purpose**: to be completed" or left empty (colon inside or outside the bold); other fields may stay empty
+UNFILLED = re.compile(r"\*\*[ \t]*(?:purpose|goal|but|objectif|objetivo|prop\u00f3sito|zweck|ziel|scopo)[ \t]*(?::[ \t]*\*\*|\*\*[ \t]*:)"
+                      r"[ \t]*(?:(?:\u00e0 compl\u00e9ter|a completer|\u00e0 remplir|to be completed|to complete|to fill in|tbd|todo|"
+                      r"por completar|da completare|zu erg\u00e4nzen|a completar)[ \t.\u2026!]*$|(?=\n[ \t]*\n|\n[-*#]|\s*\Z))", re.I | re.M)
+# end of a folder name that makes it a second version of another one: "Shop 2", "shop_v2", "Shop (copy)"
+VERSION_TAIL = re.compile(r"[\s_(-]*(?<![^\W_])(v?\d{1,2}(\.\d+)*|copy|copie|old|new|bis)\)?$")
+COMMON_NAMES = {"code", "site", "website", "web", "app", "apps", "src", "docs", "api", "server", "client", "plugin",
+                "skill", "notes", "admin", "assets"}  # same name in several projects: normal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from migrate import encode_project  # noqa: E402  (one encoding rule, kept in migrate.py)
 
@@ -75,7 +88,8 @@ def newest_work(d):
 def find_memory(root):
     found, projects = [], set()
     for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith("."))
+        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith(".")
+                         and not (x == "templates" and "SKILL.md" in files))
         for f in files:
             if f in MEMORY or (f.endswith(".md") and os.path.basename(d) == "ref"):
                 found.append(os.path.join(d, f))
@@ -89,6 +103,46 @@ def find_memory(root):
                 if f.endswith(".md"):
                     found.append(os.path.join(d, ".claude", "rules", f))
     return sorted(found), sorted(projects)
+
+
+def same_file(a, b):
+    return os.path.realpath(a) == os.path.realpath(b)
+
+
+def missing_path(shown, note_path):
+    """True when `shown` (text in backticks) names a file of this computer that is not there.
+    Only what is surely a path: under the home folder, or in the project's ref/."""
+    shown = shown.strip()
+    if NOT_A_PATH.search(shown):
+        return False
+    home = os.path.expanduser("~")
+    path = os.path.expanduser(shown) if shown.startswith("~/") else shown
+    if path.startswith(home + os.sep):
+        bases = [""]
+    elif re.match(r"ref/.", shown, re.I):
+        d = os.path.dirname(note_path)
+        bases = [d, os.path.dirname(d), os.path.dirname(os.path.realpath(note_path))]
+    else:
+        return False
+    # "file:12", "file#part", "script.sh --fast; next": the path is the start of the text
+    path = path.replace("\\ ", " ")
+    starts = [path] + [path[:m.start()] for m in re.finditer(r"[ :#;&,)]", path)]
+    return not any(os.path.exists(os.path.join(b, s)) for b in bases for s in starts if s)
+
+
+def never_filled(text):
+    body = [x for x in text.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+    return not body or bool(UNFILLED.search(text))
+
+
+def name_key(d):
+    """(folder name without case, accents or version tail, True when it had such a tail): "Shop v2" -> ("shop", True)."""
+    n = unicodedata.normalize("NFKD", os.path.basename(d)).casefold().strip()
+    n = "".join(c for c in n if not unicodedata.combining(c))
+    short = n
+    for _ in range(3):  # "shop copy 2"
+        short = VERSION_TAIL.sub("", short)
+    return "".join(c for c in short if c.isalnum() or c in "+#"), short != n
 
 
 def memory_key(d):
@@ -255,11 +309,17 @@ def audit(root, cdir=None, not_projects=()):
     files, projects = find_memory(root)
     skip = {cdir} | {os.path.realpath(os.path.expanduser(x)) for x in not_projects if x}
     projects = {d for d in projects if os.path.realpath(d) not in skip}  # config folders are not projects
-    seen = {}
-    for p in files:
+    seen, read_as, names = {}, {}, {}
+    for p in files:  # every name a file is read under: a link gives it the checks of its own name
+        names.setdefault(os.path.realpath(p), []).append(os.path.relpath(p, root))
+    for p in sorted(files, key=lambda f: (os.path.islink(f), os.path.basename(f) != "CLAUDE.md")):  # real files first
         rel = os.path.relpath(p, root)
         if os.path.islink(p):
             note(f"{rel}: symbolic link (Claude's Edit/Write refuse to write through it)")
+        real = os.path.realpath(p)
+        if real in read_as:  # same file under another name: already checked, only its start cost counts here
+            rep["files"].append({**read_as[real], "file": rel})
+            continue
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
                 raw = f.read()
@@ -271,9 +331,10 @@ def audit(root, cdir=None, not_projects=()):
         size = len(text.encode("utf-8"))
         info = {"file": rel, "lines": len(lines), "bytes": size, "tokens_est": len(text) // 4}
         rep["files"].append(info)
-        name = os.path.basename(p)
+        read_as[real] = info
+        known_as = {os.path.basename(x) for x in names[real]}
         # a list in ref/ is read on demand: soft alarm, like a skill reference
-        if os.sep + "ref" + os.sep in os.sep + rel:
+        if all(os.sep + "ref" + os.sep in os.sep + x for x in names[real]):
             if size > ALARM["project"]:
                 note(f"{rel}: {size / 1000:.1f} KB, over {ALARM['project'] / 1000:g} KB but read on demand "
                      "(split only if it is read often)")
@@ -284,8 +345,16 @@ def audit(root, cdir=None, not_projects=()):
         for i, line in enumerate(raw.splitlines(), 1):
             if SECRET.search(line) or is_iban(line):
                 err(f"{rel}:{i}: looks like a secret; remove it from the notes")
-            if name in ("PROGRESS.md", "CLAUDE.local.md") and DONE.search(line):
+            if known_as & {"PROGRESS.md", "CLAUDE.local.md"} and DONE.search(line):
                 warn(f"{rel}:{i}: finished task still listed (remove it)")
+        # comments blanked, line numbers kept: Claude never sees them
+        for i, line in enumerate(re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), raw,
+                                        flags=re.S).splitlines(), 1):
+            for shown in CODE.findall(line):
+                if missing_path(shown, p):
+                    # a ref/ path may be an example or another project's: to check, not surely wrong
+                    (note if re.match("ref/", shown.strip(), re.I) else warn)(
+                        f"{rel}:{i}: path that does not exist -> {shown}")
         for m in LINK.finditer(text):
             shown = m.group(1) or m.group(2)
             target = shown.split("#")[0]
@@ -294,6 +363,8 @@ def audit(root, cdir=None, not_projects=()):
             path = os.path.normpath(os.path.join(os.path.dirname(p), target.replace("%20", " ")))
             if not os.path.exists(path):
                 err(f"{rel}: dead link -> {shown}")
+        if "CLAUDE.md" in known_as and never_filled(text):
+            warn(f"{rel}: purpose never filled (write it; if the folder was never used, ask the person whether to keep it)")
         if WIKI.search(text):
             warn(f"{rel}: [[wikilinks]] left (run migrate.py wikilinks)")
         for line in lines:
@@ -331,6 +402,22 @@ def audit(root, cdir=None, not_projects=()):
                 warn(f"{rel}: auto memory has {n} lines ({mem}); review it: move what is stable "
                      "into CLAUDE.md or PROGRESS.md, then remove it there")
     subs = [d for d in projects if d != root]
+    twins = {}
+    for d in sorted(subs):
+        card = os.path.join(d, "CLAUDE.md")
+        key, tail = name_key(d)
+        elsewhere = os.path.islink(card) and os.path.dirname(os.path.realpath(card)) != os.path.realpath(d)
+        if key and key not in COMMON_NAMES and not elsewhere:
+            twins.setdefault(key, []).append((d, tail))
+    for group in twins.values():
+        if all(tail for _, tail in group):  # "Lesson 1", "Lesson 2": a series, not a second version
+            continue
+        same = [d for d, _ in group]
+        # a folder inside the other is part of the same project
+        same = [d for d in same if not any(d != o and d.startswith(o + os.sep) for o in same)]
+        if len(same) > 1:
+            note(f"projects with almost the same name: {', '.join(os.path.relpath(d, root) for d in same)} "
+                 "(two projects: names that differ; one: a single folder)")
     if len(subs) > 1:
         # the projects folder may sit below the audited root (audit run on the home folder)
         cur, has_index = os.path.commonpath(subs), False
@@ -368,7 +455,8 @@ def audit(root, cdir=None, not_projects=()):
             if cur == root or not cur.startswith(root):
                 break
             cur = os.path.dirname(cur)
-        if chain and "@AGENTS.md" not in own:
+        # a link to a CLAUDE.md Claude already reads hides nothing
+        if chain and "@AGENTS.md" not in own and not any(same_file(p, c) for c in chain):
             warn(f"{os.path.relpath(p, root)}: ignored by Claude (a CLAUDE.md exists here or above); "
                  "add the line @AGENTS.md to this folder's CLAUDE.md")
     # Codex reads no AGENTS.md above the git root: a family keeps a copy in each project.

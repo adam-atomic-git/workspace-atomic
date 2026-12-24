@@ -3,6 +3,7 @@
 <!-- Updated at the end of each session (say "save"). Write it in the owner's language. -->
 
 ## Where we are
+<!-- Version online, store state, published date: here only, never also in CLAUDE.md. -->
 - {{date}}: {{one line}}
 
 ## Open tasks

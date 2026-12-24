@@ -32,7 +32,7 @@ Check in the files every contradiction the newcomer reports before believing it.
 | Right answer, more than 3 notes | the fact goes up one level, or the entry file says which file to open |
 | "Not found" | one line in the file where they looked first |
 | Wrong answer, the note is outdated | correct or remove the note |
-| Two notes disagree | one home, a link from the other |
+| Two notes disagree | one home, a link from the other (version online, live state: `PROGRESS.md`) |
 | No clear next action | first line of `PROGRESS.md` |
 
 Repair by moving, splitting or correcting, not by adding explanations. One plan, one yes for the repairs, then the test again with another newcomer, only on the projects repaired.

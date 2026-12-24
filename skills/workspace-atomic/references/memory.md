@@ -25,6 +25,7 @@ End of session ("save", "we stop here"): in `PROGRESS.md` (or `CLAUDE.local.md`)
 ## Writing memory files
 - **Re-read the file right before writing** and change only your own lines, never a whole section: another conversation may have written meanwhile.
 - `CLAUDE.md`: only what Claude cannot guess: decisions and why, traps, exact commands. Most important first. Size: under its alarm ([zones.md](zones.md)).
+- **What changes with each release** (version online, state in the store, published date): `PROGRESS.md` only (`CLAUDE.local.md` in a team project), one line replaced at each release. `CLAUDE.md` says "version online: see `PROGRESS.md`", never the number: written twice, one of the two goes stale and the next conversation may believe it.
 - `PROGRESS.md`: where we are, then open tasks only. Finished = removed, not ticked. A list that grows (applications, invoices, finished tasks for a monthly report): `ref/<List>.md`, one dated line per entry, never read at start.
 - `ref/`: long documents, each with one line in `CLAUDE.md` saying when to read it.
 - One piece of information, one place; elsewhere a one-line link.

@@ -382,6 +382,123 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, f"{h}/Work", "--home", h, "--claude-dir", f"{h}/.claude")
         self.assertNotIn("without AGENTS.md", out)
 
+    def test_audit_link_is_not_a_copy(self):
+        """1.2.0: a link shows the same file: counted once, and never told to import itself."""
+        r = self.root
+        rule = "- Never send a quote without the signed contract attached first\n"
+        write(f"{r}/a/CLAUDE.md", "# a\n" + rule + "- [gone](ref/Gone.md)\n" + "m" * 7000)
+        write(f"{r}/a/PROGRESS.md", "- [ ] x")
+        os.makedirs(f"{r}/a/code")
+        os.symlink("../CLAUDE.md", f"{r}/a/code/CLAUDE.md")
+        os.symlink("CLAUDE.md", f"{r}/a/AGENTS.md")
+        os.symlink("CLAUDE.md", f"{r}/a/code/AGENTS.md")
+        code, out = run(AUDIT, r)
+        self.assertNotIn("same line", out)
+        self.assertNotIn("ignored by Claude", out)
+        self.assertEqual(out.count("over its 6 KB alarm"), 1, out)
+        self.assertEqual(out.count("dead link"), 1, out)
+        self.assertIn("a/CLAUDE.md: 7", out)  # reported under the real file, not under a link
+        self.assertIn("symbolic link", out)
+        os.remove(f"{r}/a/AGENTS.md")
+        write(f"{r}/a/AGENTS.md", "# a\n" + rule)  # a real copy: still reported
+        code, out = run(AUDIT, r)
+        self.assertIn("same line in 2 files", out)
+        self.assertIn("ignored by Claude", out)
+
+    def test_audit_link_to_a_note_outside(self):
+        """The real file is out of the audited folder: read through the link, once."""
+        h, r = self.home, self.root
+        write(f"{h}/shared/rules.md", "- Never send a quote without the signed contract attached first\n" + "m" * 7000)
+        for p in ("a", "b"):
+            os.makedirs(f"{r}/{p}")
+            os.symlink(f"{h}/shared/rules.md", f"{r}/{p}/CLAUDE.md")
+        code, out = run(AUDIT, r)
+        self.assertEqual(out.count("over its 6 KB alarm"), 1, out)
+        self.assertNotIn("same line", out)
+
+    def test_audit_link_gives_the_checks_of_its_name(self):
+        """A note in ref/ read at start through a link is weighed and checked as a start file."""
+        r = self.root
+        write(f"{r}/a/ref/Rules.md", "m" * 7000)
+        write(f"{r}/a/ref/Tasks.md", "- [x] sent")
+        os.symlink("ref/Rules.md", f"{r}/a/CLAUDE.md")
+        os.symlink("ref/Tasks.md", f"{r}/a/PROGRESS.md")
+        write(f"{r}/b/AGENTS.md", "- **Purpose**: to be completed")
+        os.symlink("AGENTS.md", f"{r}/b/CLAUDE.md")
+        code, out = run(AUDIT, r)
+        self.assertIn("over its 6 KB alarm", out)
+        self.assertIn("finished task still listed", out)
+        self.assertIn("purpose never filled", out)
+
+    def test_audit_skips_a_skill_s_templates(self):
+        r = self.root
+        write(f"{r}/my-skill/SKILL.md", "x")
+        write(f"{r}/my-skill/templates/CLAUDE.md", "# {{name}}")
+        write(f"{r}/shop/templates/CLAUDE.md", "# {{name}}")  # not a skill: a real project folder
+        code, out = run(AUDIT, r)
+        self.assertNotIn("my-skill/templates", out)
+        self.assertIn("shop/templates/CLAUDE.md: template placeholder", out)
+
+    def test_audit_path_that_does_not_exist(self):
+        h, r = self.home, self.root
+        write(f"{h}/tools/run me.sh", "x")
+        write(f"{h}/tools/go.sh", "x")
+        write(f"{r}/a/ref/Notes.md", "see `ref/Tone.md`")
+        write(f"{r}/a/ref/Tone.md", "x")
+        write(f"{r}/a/PROGRESS.md", "- [ ] x")
+        write(f"{r}/a/CLAUDE.md", "\n".join((
+            "- `ref/Tone.md`, `ref/Tone.md:12`, `ref/`, `~/tools/run me.sh`, `~/tools/go.sh --fast now`, `~/tools/go.sh:4`",
+            r"- `~/tools/go.sh:12:5`, `~/tools/go.sh#L3`, `~/tools/go.sh; echo x`, `~/tools/run\ me.sh`, `ref/Tone.md#part`",
+            "<!-- `~/tools/gone.md` -->",
+            f"- `{h}/tools/`, `~/tools/*.sh`, `~/tools/<name>.sh`, `~/tools/{{a,b}}.sh`, `ref/<List>.md`, `~/tools/…`, `~/tools/copy-N`",
+            "- `/Users/someone-else/x.md`, `/etc/nothing-here`, `src/nothing.ts`, `npm run build`")))
+        code, out = run(AUDIT, r, env={"HOME": h})
+        self.assertNotIn("does not exist", out)
+        write(f"{r}/a/CLAUDE.md", f"- `ref/Gone.md`\n- `~/tools/gone.sh --fast`\n- `{h}/old place/x.md`")
+        code, out = run(AUDIT, r, env={"HOME": h})
+        self.assertEqual(out.count("does not exist"), 3, out)
+        self.assertIn("for info (may stay): a/CLAUDE.md:1: path that does not exist -> ref/Gone.md", out)
+        self.assertIn("to fix: a/CLAUDE.md:2: path that does not exist -> ~/tools/gone.sh --fast", out)
+
+    def test_audit_project_never_filled(self):
+        r = self.root
+        write(f"{r}/a/CLAUDE.md", "# a\n- **But** : \u00e0 compl\u00e9ter\n- **Lire aussi** : `PROGRESS.md`")
+        write(f"{r}/b/CLAUDE.md", "# b\n\n## Rules\n")
+        write(f"{r}/c/CLAUDE.md", "# c\n- **Purpose**: a shop; the price list is still to be completed by Ana")
+        write(f"{r}/e/CLAUDE.md", "- **Purpose:** to be completed")
+        write(f"{r}/f/CLAUDE.md", "- **Purpose**:\n- **Status**: active")
+        write(f"{r}/g/CLAUDE.md", "- **Purpose**: a shop selling tea\n- **Phone**: TBD")
+        write(f"{r}/h/CLAUDE.md", "- **Purpose**:\n  a shop selling tea")
+        write(f"{r}/d/CLAUDE.md", "@AGENTS.md")
+        write(f"{r}/d/AGENTS.md", "- **Purpose**: a shop")
+        code, out = run(AUDIT, r)
+        self.assertIn("a/CLAUDE.md: purpose never filled", out)
+        self.assertIn("b/CLAUDE.md: purpose never filled", out)
+        self.assertNotIn("c/CLAUDE.md: purpose never filled", out)
+        for p in "ef":
+            self.assertIn(f"{p}/CLAUDE.md: purpose never filled", out)
+        for p in "dgh":
+            self.assertNotIn(f"{p}/CLAUDE.md: purpose never filled", out)
+
+    def test_audit_projects_with_almost_the_same_name(self):
+        r = self.root
+        for p in ("Apps/Tempo", "Tempo 2", "Clients/Ana/Site", "Clients/Bob/Site", "Shop", "Shoes", "2024", "2025"):
+            write(f"{r}/{p}/CLAUDE.md", f"- **Purpose**: {p}")
+        os.makedirs(f"{r}/Shop v2")
+        os.symlink("../Shop/CLAUDE.md", f"{r}/Shop v2/CLAUDE.md")  # the same project seen through a link
+        code, out = run(AUDIT, r)
+        lines = [x for x in out.splitlines() if "almost the same name" in x]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("Apps/Tempo, Tempo 2", lines[0])
+        self.assertTrue(lines[0].startswith("for info"))
+        for a, b, same in (("Pots", "Pots_v2", 1), ("Mug", "Mug (copy)", 1), ("Cafe", "Caf\u00e9 copy 2", 1),
+                           ("\u5e97\u94fa", "\u5e97\u94fa 2", 1), ("Lesson 1", "Lesson 2", 0), ("C", "C++", 0),
+                           ("\u041f\u0440\u043e\u0435\u043a\u0442 A", "\u0421\u0430\u0439\u0442 A", 0)):
+            with self.subTest(a=a, b=b), tempfile.TemporaryDirectory() as t:
+                for p in (a, b):
+                    write(f"{t}/{p}/CLAUDE.md", "- **Purpose**: x")
+                self.assertEqual("almost the same name" in run(AUDIT, t)[1], bool(same))
+
     def test_undo_refuses_when_taken(self):
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
         journal = out.strip().split("Journal: ")[1]
