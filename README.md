@@ -44,6 +44,7 @@ Then ask Claude: "remember this project" or "tidy my work folders".
 | where does this go? | the cheapest place for a rule or a note, then writes it there |
 | audit | checks sizes, duplicates, dead links and secrets, in your projects and in Claude's own config |
 | restructure | brings a file over its size alarm back under it, without losing anything |
+| walk test | sends an agent with no memory into a project: can it find where things stand in 3 notes? |
 | warn me | Claude writes a small hook for your computer, tests it, and asks before turning it on |
 | tidy | the tidy flow above (macOS) |
 | undo | puts every moved folder back |

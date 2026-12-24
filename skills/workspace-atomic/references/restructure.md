@@ -40,4 +40,5 @@ Stop as soon as the file is under its alarm; finish the step you are in.
 - For each moved fact: `grep -rn "<key words>"` finds it in its new place.
 - A rule moved to a file Claude loads later: check it is still read when needed (new conversation in that folder, ask about the rule; or `claude -p "what does your memory say about X?"` from there).
 - Audit again: sizes and tokens "after"; every "to fix" line fixed (a project without `AGENTS.md` copy: create it); "for info" lines may stay. In Claude Code, `/context` in a new conversation shows what fills the context, before and after.
+- [Walk test](walk-test.md) on the projects touched (3 at most): small notes can still lose a newcomer.
 - Report: one table per file (size before → after, where each block went), then the removed list.

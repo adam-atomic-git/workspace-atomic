@@ -39,6 +39,7 @@ Read only the branch the request needs.
 | "save", "we stop here" | Memory, § Save |
 | "Where do I put this?", a rule to remember, an entry to log ("note it": an application, an invoice) | **Place**: [references/place.md](references/place.md); find the project yourself (`INDEX.md` or `find`), write the line there |
 | "Check my notes", Claude slow or reads too much | **Audit**: `python3 scripts/audit.py <folder> --config ~/.claude`, once per place projects live (found by the look above), in plain words; slow: the global `CLAUDE.md` first, it is read everywhere; sizes against [references/zones.md](references/zones.md) |
+| "Do my notes work?", Claude lost in a project, after a restructure | **Walk test**: [references/walk-test.md](references/walk-test.md), a newcomer with no memory must find its way |
 | A file over its alarm, "make it lighter", clean up after an audit | **Restructure**: [references/restructure.md](references/restructure.md) |
 | Mac, they ask to tidy, sort or regroup folders ("range", "organize"), even only 2; undo a tidy | **Tidy**: [references/tidy.md](references/tidy.md) |
 | "Warn me when a file gets too long", "remind me..." (only when they ask) | **Hooks**: [references/hooks.md](references/hooks.md) |
