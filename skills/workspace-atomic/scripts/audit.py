@@ -34,7 +34,7 @@ SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)")
 PLACEHOLDER = re.compile(r"\{\{[^}]+\}\}")
 WIKI = re.compile(r"\[\[[^\]]+\]\]")
-DONE = re.compile(r"^\s*[-*] \[[xX]\]")
+DONE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]")
 KEY = re.compile(r"(?<![A-Za-z0-9])(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}|"
                  r"glpat-[\w-]{16,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|AIza[\w-]{30,}|xox[abprs]-[\w-]{16,}|"
                  r"[a-z][a-z0-9+]{2,}://[^\s:/@]+:(?![$<{\[%*])[^\s/@]{6,}@\w)|-----BEGIN [A-Z ]*PRIVATE KEY-----", re.I)
