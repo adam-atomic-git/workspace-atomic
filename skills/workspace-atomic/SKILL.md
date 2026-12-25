@@ -27,7 +27,7 @@ For the person: a drawer per project, with an index card on top that Claude read
 - Company computer (OneDrive, IT rules): never tidy. Not a Mac and they ask to tidy: say in one line that moving folders works only on a Mac for now, offer memory in place (works everywhere); never move folders by hand.
 - Notes in a synced folder (OneDrive, Google Drive, iCloud) sync too, on a company computer to the company: say so before the yes.
 - No access to their folders (chat without files): write the memory files in the reply for them to save.
-- **Python 3** runs the scripts (`python3 --version` once). Missing: the Mac offers the "command line developer tools", the person clicks **Install**; declined: memory files by hand from `templates/`, no audit.
+- **Python 3** runs the scripts (`python3 --version` once). Windows: read [references/windows.md](references/windows.md) first. Missing on a Mac: it offers the "command line developer tools", the person clicks **Install**; declined: memory files by hand from `templates/`, no audit.
 
 ## Branches
 Read only the branch the request needs.

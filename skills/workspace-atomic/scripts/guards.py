@@ -52,7 +52,9 @@ WATCHED = NOTES | {"SKILL.md"}
 WATCHED_DIRS = ("/ref/", "/references/", "/.claude/rules/", "/.claude/agents/", "/.claude/commands/")
 SAVED_IN = ("PROGRESS.md", "CLAUDE.local.md")  # where a project says where it stands
 SAVE_AFTER = 5      # different files changed since the last update of the notes
-PYTHON = "python3" if os.name != "nt" else "python"  # as typed in a terminal
+# Windows, Claude Code: Python answers 2 for a missing program, which Claude Code reads as a refusal, so look first
+START = ("import os,runpy,sys; p=sys.argv[1]; sys.argv=sys.argv[1:]; sys.path.insert(0,os.path.dirname(p)); "
+         "os.path.isfile(p) and runpy.run_path(p,run_name='__main__')")
 RETRY = 15 * 60     # seconds during which a refused write may be tried again
 DEFAULTS = {"on": [], "days": 14, "every": 30}  # alarms: audit.py, unless the person set their own
 
@@ -61,7 +63,7 @@ DEFAULTS = {"on": [], "days": 14, "every": 30}  # alarms: audit.py, unless the p
 
 def load(path, default):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:  # Windows: some programs add an invisible mark at the start
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -93,6 +95,14 @@ def read(path):
             return f.read()
     except OSError:
         return ""
+
+
+def python_typed():
+    """Python, as typed in a terminal here."""
+    if os.name != "nt":
+        return "python3"
+    found = shutil.which("python")  # may be a shortcut to the Microsoft Store, or another one
+    return "python" if found and os.path.realpath(found) == os.path.realpath(sys.executable) else f'"{slashes(sys.executable)}"'
 
 
 def slashes(path):
@@ -308,7 +318,7 @@ def before_write(ev, conf):
                        "line, without repeating it. Not a secret at all (a file path, an ordinary word)? Try again, it will pass.")
         if why:
             out.append(f"{named[0]}: {why}. Another conversation may have written them. Read the note again, then change only your "
-                       f"own lines. If the person asked for this rewrite: keep a copy ({PYTHON} \"{slashes(HERE)}/migrate.py\" keep "
+                       f"own lines. If the person asked for this rewrite: keep a copy ({python_typed()} \"{slashes(HERE)}/migrate.py\" keep "
                        "<the note>), then try again, it will pass.")
     if not found or may_pass(ev.get("session_id"), found):
         return None
@@ -428,20 +438,21 @@ def ours(entry):
 
 def call(program, ai):
     """The part of a hook line that starts the guards. Windows has no sh: Claude Code starts Python itself, without a
-    terminal ("args"); Codex goes through cmd or PowerShell, and "cmd /d /c call" is read the same way by both."""
+    terminal ("args"); Codex goes through cmd or PowerShell, and "cmd /d /c ..." is read the same way by both.
+    The program gone (folder deleted, settings copied to another computer): nothing runs, nothing is refused."""
     if os.name != "nt":
-        return {"command": f'python3 "{slashes(program)}" run'}
+        return {"command": f'[ ! -f "{slashes(program)}" ] || python3 "{slashes(program)}" run'}
     python = sys.executable  # "python3" there may be a shortcut to the Microsoft Store
     if ai == "claude":
-        return {"command": python, "args": [program, "run"]}
-    return {"command": f'cmd /d /c call "{python}" "{program}" run'}
+        return {"command": python, "args": ["-I", "-c", START, program, "run"]}
+    return {"command": f'cmd /d /c if exist "{program}" call "{python}" "{program}" run'}
 
 
 def lost_python(settings):
     """Windows: the Python our lines start, when it is no longer there (updated, removed); else None."""
     for groups in settings.get("hooks", {}).values():
         for e in (e for g in groups for e in g.get("hooks", []) if ours(e)):
-            named = e["command"] if e.get("args") else (re.match(r'cmd /d /c call "([^"]+)"', e["command"]) or [None, None])[1]
+            named = e["command"] if e.get("args") else (re.search(r'call "([^"]+)"', e["command"]) or [None, None])[1]
             if named and not os.path.exists(named):
                 return named
     return None
@@ -564,7 +575,7 @@ def main(argv):
     try:
         text = ""
         if os.path.lexists(os.path.join(config, filename)):
-            with open(set_file, encoding="utf-8") as f:  # strict: a file read badly must not be written back
+            with open(set_file, encoding="utf-8-sig") as f:  # strict: a file read badly must not be written back
                 text = f.read()
         settings = strict(text)
         hooks = settings.get("hooks", {})
@@ -592,14 +603,19 @@ def main(argv):
             print(f"installed but not in {filename}: after the person's yes, run \"on\" again")
         if a.ai == "codex" and on and live:
             print("Codex runs them only once approved: typing /hooks in Codex (app: Settings > Hooks) shows it")
-        gone = lost_python(settings)
+        program = os.path.join(place, "guards.py")
+        gone = lost_python(settings) or (live and not os.path.isfile(program) and program)
         if gone:
-            print(f"careful: the guards cannot start, {gone} is no longer there; to repair them: {outdated(config, a.ai)}")
+            print(f"careful: the guards cannot start, {gone} is no longer there; to repair them: "
+                  + (outdated(config, a.ai) or "after the person's yes, run \"on\" again with the guards they want"))
         old = not gone and outdated(config, a.ai)
         if old:
             print(f"the installed copy is older than this skill; to refresh it: {old}")
         return 0
 
+    if a.action == "on" and a.ai == "codex" and os.name == "nt" and re.search("[&^%]", place + sys.executable):
+        print("careful: a folder name holds &, ^ or %, and Windows may then not start the guards; "
+              "hook_check.py cannot see it: try one in Codex")
     names = a.guards or list(GUARDS)
     want = [g for g in GUARDS if (g in on or g in names if a.action == "on" else g in on and g not in names)]
     new = merged(settings, want, os.path.join(place, "guards.py"), a.ai)

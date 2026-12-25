@@ -961,7 +961,7 @@ TRASH, TRASH_NAME = (((".Trash",), "the Trash") if sys.platform == "darwin" else
 def to_trash(path, journal):
     """Trash, never delete: macOS `trash` for the real home, else the home's .Trash folder (tests)."""
     home = journal.get("home") or os.path.expanduser("~")
-    if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")) and shutil.which("trash"):
+    if sys.platform == "darwin" and os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")) and shutil.which("trash"):
         if subprocess.run(["trash", path], capture_output=True).returncode == 0:
             return
     bin_ = os.path.join(home, *TRASH)
@@ -1066,7 +1066,7 @@ def cmd_keep(args):
             log(f"error: not a file: {p}")
             errs += 1
             continue
-        j = tidy_journal(path)
+        j = tidy_journal(path) if sys.platform == "darwin" else None  # tidied on a Mac, then synced: only a Mac can undo that journal
         if j:
             with open(j, encoding="utf-8") as f:
                 journal = json.load(f)

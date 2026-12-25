@@ -90,11 +90,11 @@ Six small checks Claude Code or Codex can run by itself. They come with the skil
 | `save` | reminds Claude to update the project's notes after real work |
 | `monthly` | offers a check-up of your notes about once a month |
 
-Ask: "turn on the guards". "Turn them off" takes the lines out again. They run on your computer and send nothing anywhere. They watch what Claude writes with its file tools, not what a terminal command writes. In Codex, say "turn on the guards in Codex", then approve them once in Codex (`/hooks`). Other AIs: not yet. Only tested on a Mac so far.
+Ask: "turn on the guards". "Turn them off" takes the lines out again. They run on your computer and send nothing anywhere. They watch what Claude writes with its file tools, not what a terminal command writes. In Codex, say "turn on the guards in Codex", then approve them once in Codex (`/hooks`). Other AIs: not yet. Same guards on a Mac and on Windows.
 
 ## Requirements
 
-Claude Code (or a Claude app with access to your folders). Python 3, standard library only (on a Mac without it, macOS offers to install it: click Install). Tidy and undo need macOS. Memory and audit are plain Python and should work on Windows and Linux, but have only been tested on a Mac so far. On macOS, the first scan may ask for access to Desktop, Documents or Downloads: click Allow.
+Claude Code (or a Claude app with access to your folders). Python 3, standard library only (on a Mac without it, macOS offers to install it: click Install). Tidy and undo need macOS. Memory, audit and guards also work on Windows, with or without Git for Windows: every change is tested on an online Windows with the real Claude Code and Codex, not yet on someone's own PC. Without Python on Windows, install the "Python install manager" from the Microsoft Store or python.org. On Linux, only the scripts are tested. On macOS, the first scan may ask for access to Desktop, Documents or Downloads: click Allow.
 
 ## Tests
 
@@ -160,7 +160,7 @@ Six petits contrôles que Claude Code ou Codex peut lancer tout seul. Ils sont l
 | `save` | rappelle à Claude de mettre à jour les notes du projet après un vrai travail |
 | `monthly` | propose un contrôle de tes notes environ une fois par mois |
 
-Demande : « allume les gardiens ». « Éteins-les » retire les lignes. Ils tournent sur ton ordinateur et n'envoient rien nulle part. Ils surveillent ce que Claude écrit avec ses outils de fichiers, pas ce qu'écrit une commande du terminal. Dans Codex : « allume les gardiens dans Codex », puis approuve-les une fois dans Codex (`/hooks`). Les autres IA : pas encore. Testés seulement sur Mac pour l'instant.
+Demande : « allume les gardiens ». « Éteins-les » retire les lignes. Ils tournent sur ton ordinateur et n'envoient rien nulle part. Ils surveillent ce que Claude écrit avec ses outils de fichiers, pas ce qu'écrit une commande du terminal. Dans Codex : « allume les gardiens dans Codex », puis approuve-les une fois dans Codex (`/hooks`). Les autres IA : pas encore. Les mêmes gardiens sur Mac et sur Windows.
 
 ### Installer
 
@@ -175,7 +175,7 @@ Ou copier le dossier `skills/workspace-atomic` dans `~/.claude/skills/`.
 
 Puis dire à Claude : « aide-moi à démarrer avec workspace-atomic ».
 
-Il faut Python 3 (sur un Mac qui ne l'a pas, macOS propose de l'installer : clique sur Installer). Le rangement et son annulation demandent un Mac. La mémoire et le contrôle devraient marcher sur Windows et Linux, mais n'ont été testés que sur Mac pour l'instant.
+Il faut Python 3 (sur un Mac qui ne l'a pas, macOS propose de l'installer : clique sur Installer). Le rangement et son annulation demandent un Mac. La mémoire, le contrôle et les gardiens marchent aussi sur Windows, avec ou sans Git pour Windows : chaque changement est testé sur un Windows en ligne, avec les vrais Claude Code et Codex, pas encore sur le PC de quelqu'un. Si ton PC n'a pas Python, installe « Python install manager » depuis le Microsoft Store ou python.org. Sur Linux, seuls les scripts sont testés.
 
 ### Tests
 

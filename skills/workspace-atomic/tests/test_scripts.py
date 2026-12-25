@@ -1119,7 +1119,7 @@ class FakeHome(unittest.TestCase):
         check = os.path.join(ROOT, "scripts", "hook_check.py")
         code, out = run(check)
         self.assertEqual(code, 0, out)
-        self.assertIn("7/7 guards passed", out)
+        self.assertIn("8/8 guards passed", out)
         good = read(f"{ROOT}/scripts/guards.py")
         for guard, old, new in (
                 ("size", "if size > alarm:", "if size > alarm * 10:"),
@@ -1128,7 +1128,8 @@ class FakeHome(unittest.TestCase):
                 ("old-notes", 'age > conf["days"]', 'age > conf["days"] * 10'),
                 ("save", "not updated_since(note, seen", "updated_since(note, seen"),
                 ("monthly", "if last is None or time.time()", "if last is None and time.time()"),
-                ("broken input never blocks the AI", "        except Exception:  # a guard", "        except KeyError:  # a guard")):
+                ("broken input never blocks the AI", "        except Exception:  # a guard", "        except KeyError:  # a guard"),
+                ("guards deleted never block the AI", *(('[ ! -f "{slashes(program)}" ] || ', "") if os.name != "nt" else ("os.path.isfile(p) and ", "")))):
             self.assertEqual(good.count(old), 1, old)
             d = f"{self.home}/broken-{guard}"
             shutil.copytree(f"{ROOT}/scripts", d, ignore=shutil.ignore_patterns("__pycache__"))
@@ -1142,7 +1143,7 @@ class FakeHome(unittest.TestCase):
         check = os.path.join(ROOT, "scripts", "hook_check.py")
         code, out = run(check, "--ai", "codex")
         self.assertEqual(code, 0, out)
-        self.assertIn("8/8 guards passed", out)
+        self.assertIn("9/9 guards passed", out)
 
     def test_codex_check_can_fail(self):
         check = os.path.join(ROOT, "scripts", "hook_check.py")
@@ -1298,9 +1299,21 @@ class FakeHome(unittest.TestCase):
         for ai in ("claude", "codex"):
             for python, want in ((sys.executable, None), ("C:\\gone\\python.exe", "C:\\gone\\python.exe")):
                 program = "C:\\x\\hooks\\workspace-atomic\\guards.py"
-                entry = {"command": python, "args": [program, "run"]} if ai == "claude" else {"command": f'cmd /d /c call "{python}" "{program}" run'}
+                entry = {"command": python, "args": ["-I", "-c", guards.START, program, "run"]} if ai == "claude" else {"command": f'cmd /d /c if exist "{program}" call "{python}" "{program}" run'}
                 self.assertEqual(guards.lost_python({"hooks": {"Stop": [{"hooks": [entry, {"command": "theirs.exe", "args": []}]}]}}), want)
         self.assertIsNone(guards.lost_python({"hooks": {"Stop": [{"hooks": [{"command": 'python3 "/x/hooks/workspace-atomic/guards.py" run'}]}]}}))
+
+    def test_guards_program_gone_and_settings_with_an_invisible_mark(self):
+        guards, config = os.path.join(ROOT, "scripts", "guards.py"), os.path.join(self.home, ".claude")
+        write(f"{config}/settings.json", "\ufeff" + '{"model": "opus"}')
+        code, out = run(guards, "on", "size", "--yes", "--config", config)
+        self.assertEqual(code, 0, out)
+        with open(f"{config}/settings.json", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["model"], "opus")
+        shutil.rmtree(f"{config}/hooks/workspace-atomic")
+        code, out = run(guards, "status", "--config", config)
+        self.assertIn("the guards cannot start", out)
+        self.assertNotIn("None", out)
 
     # 1.3: false secret alerts, other AIs
     def test_secret_lines(self):

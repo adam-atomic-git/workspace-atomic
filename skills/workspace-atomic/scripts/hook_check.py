@@ -311,8 +311,15 @@ def broken_input(f):
             silent(f.send(event, raw=raw))
 
 
+def program_gone(f):
+    """The folder deleted, or settings copied to another computer: the AI goes on working."""
+    os.remove(f"{f.config}/hooks/workspace-atomic/guards.py")
+    for event in f.hooks:
+        silent(f.send(event, tool_name="Write", tool_input={"file_path": f"{f.shop}/a.md", "content": "x"}))
+
+
 CASES = {"size": size, "secret": secret, "rewrite": rewrite, "old-notes": old_notes, "save": save, "monthly": monthly,
-         "broken input never blocks the AI": broken_input}
+         "broken input never blocks the AI": broken_input, "guards deleted never block the AI": program_gone}
 
 
 def main(argv):

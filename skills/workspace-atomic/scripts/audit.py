@@ -179,7 +179,7 @@ def missing_path(shown, note_path):
         return False
     home = os.path.expanduser("~")
     path = os.path.expanduser(shown) if shown.startswith("~/") else shown
-    if path.startswith(home + os.sep):
+    if os.path.normcase(path).startswith(os.path.normcase(home) + os.sep):  # Windows: / or \, any case
         bases = [""]
     elif re.match(r"ref/.", shown, re.I):
         d = os.path.dirname(note_path)
@@ -211,8 +211,8 @@ def memory_key(d):
     """Folder whose auto memory applies: the git repository root (shared by its subfolders), else the folder."""
     import subprocess
     try:
-        top = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                             timeout=20).stdout.strip()
+        top = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True,
+                             encoding="utf-8", errors="replace", timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         top = ""
     return os.path.realpath(top or d)

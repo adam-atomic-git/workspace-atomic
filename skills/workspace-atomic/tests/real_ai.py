@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The guards inside the real Claude Code or Codex, with a pretend model: no account, no key, no cost.
 
-  python3 tests/real_ai.py claude|codex [--trace] [--no-python]     needs the claude or codex command
+  python3 tests/real_ai.py claude|codex [--trace] [--no-python | --no-program]     needs the claude or codex command
 
 A small server on this computer plays the model: it asks for a note holding a password, then a note too long, then five
 pages. The program is the real one, so are its hooks. Everything happens in a temporary home folder.
 Exit 0 = the password was refused, the long note noticed, the old notes and the forgotten update said.
---no-python: Python goes away once the guards are on. Exit 0 = the AI still writes its files.
+--no-python, --no-program: Python, or the guards' own folder, goes away once they are on. Exit 0 = the AI still writes its files.
 """
 import json
 import os
@@ -99,7 +99,7 @@ class Model(BaseHTTPRequestHandler):
                      {"type": "response.completed", "response": {"id": rid, "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}}}])
 
 
-def main(ai, trace=False, no_python=False):
+def main(ai, trace=False, no_python=False, no_program=False):
     exe = shutil.which(ai)
     if not exe:
         print(f"no {ai} command here")
@@ -133,6 +133,8 @@ def main(ai, trace=False, no_python=False):
     try:
         on = subprocess.run([sys.executable, GUARDS, "on", "--yes", "--ai", ai, "--config", config], env=env, capture_output=True, text=True, encoding="utf-8")
         print(on.stdout + on.stderr)
+        if no_program:
+            shutil.rmtree(os.path.join(config, "hooks", "workspace-atomic"))
         if no_python:
             settings = os.path.join(config, "settings.json" if ai == "claude" else "hooks.json")
             with open(settings, encoding="utf-8") as f:
@@ -147,7 +149,7 @@ def main(ai, trace=False, no_python=False):
                   "the long note is noticed": "over its alarm" in said and os.path.exists(os.path.join(shop, "ref", "long.md")),
                   "the old notes are said at the start": "40 days ago" in said,
                   "the forgotten update is asked for": "Files changed since" in said}
-        if no_python:
+        if no_python or no_program:
             checks = {"the AI still writes its files": all(os.path.exists(os.path.join(shop, *p.split("/"))) for step in STEPS for p, _ in step)}
         for what, ok in checks.items():
             print("ok  " if ok else "FAIL", what)
@@ -167,4 +169,4 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     if len(sys.argv) < 2 or sys.argv[1] not in ("claude", "codex"):
         sys.exit(__doc__)
-    sys.exit(main(sys.argv[1], "--trace" in sys.argv, "--no-python" in sys.argv))
+    sys.exit(main(sys.argv[1], "--trace" in sys.argv, "--no-python" in sys.argv, "--no-program" in sys.argv))

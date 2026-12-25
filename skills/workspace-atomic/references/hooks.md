@@ -51,4 +51,4 @@ Gemini CLI, Antigravity, GitHub Copilot CLI and Cursor have hooks too, each in i
 
 ## Limits, said plainly if they ask
 - They see what the AI writes with its file tools, not a terminal command (`echo ... >> notes.md`), nor what the person types. The audit sees everything.
-- Claude Code and Codex, tested on a Mac. Windows: not tried on a PC yet, say so before turning one on.
+- Claude Code and Codex, on a Mac and on Windows ([windows.md](windows.md): read it before turning one on there).
