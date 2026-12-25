@@ -5,6 +5,7 @@ Run: python3 tests/test_scripts.py   (exit 0 = all pass). Standard library only.
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1323,7 +1324,7 @@ class FakeHome(unittest.TestCase):
         run(guards, "on", "size", "--yes", "--config", config)
         with open(f"{config}/settings.json", encoding="utf-8") as f:
             text = f.read()
-        write(f"{config}/settings.json", text.replace("hooks/workspace-atomic", "elsewhere/hooks/workspace-atomic"))  # another home
+        write(f"{config}/settings.json", re.sub(r"hooks([/\\]+)workspace-atomic", r"elsewhere\1hooks\1workspace-atomic", text))  # another home
         code, out = run(guards, "status", "--config", config)
         self.assertIn("not on this computer; to repair them: guards.py on size --yes", out)
 
