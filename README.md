@@ -4,6 +4,10 @@ A Claude Code plugin (one skill) that gives Claude a clear, short memory for eac
 
 **English** · [Français](#français)
 
+![Asked "Where are we?", Claude can't tell without notes. With project notes it lists what is done and what is still open.](.github/before-after.png)
+
+*Excerpts from real replies by Claude Sonnet 5.6 about a small demo project, with and without `CLAUDE.md` and `PROGRESS.md`.*
+
 ## Start here
 
 [Install it](#install), then tell Claude:
