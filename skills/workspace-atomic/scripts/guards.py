@@ -461,7 +461,7 @@ def missing(settings):
             else:
                 python, words = re.findall(r'call "([^"]+)"', line), re.findall(r'"([^"]+)"', line)
             for x in python + [w for w in words if MARK in slashes(w)]:
-                if not os.path.exists(x):
+                if not os.path.exists(os.path.expandvars(x)):  # $HOME, written by hand
                     return x
     return None
 

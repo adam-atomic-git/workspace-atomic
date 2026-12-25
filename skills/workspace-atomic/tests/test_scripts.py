@@ -1302,6 +1302,8 @@ class FakeHome(unittest.TestCase):
                 write(program, "")
                 entry = {"command": python, "args": ["-I", "-c", guards.START, program, "run"]} if ai == "claude" else {"command": f'cmd /d /c if exist "{program}" call "{python}" "{program}" run'}
                 self.assertEqual(guards.missing({"hooks": {"Stop": [{"hooks": [entry, {"command": "theirs.exe", "args": []}]}]}}), want)
+        os.environ["WA_TEST_HOME"] = self.home
+        self.assertIsNone(guards.missing({"hooks": {"Stop": [{"hooks": [{"command": 'python3 "$WA_TEST_HOME/hooks/workspace-atomic/guards.py" run'}]}]}}))
         gone = "/x/hooks/workspace-atomic/guards.py"  # 1.5.0 line, or settings copied from another computer
         self.assertEqual(guards.missing({"hooks": {"Stop": [{"hooks": [{"command": f'python3 "{gone}" run'}]}]}}), gone)
 
