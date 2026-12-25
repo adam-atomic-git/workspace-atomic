@@ -348,6 +348,10 @@ def audit_config(cdir, rep):
     if longs:
         rep["notes"].append(f"{len(longs)} reference file(s) over {ALARM['reference'] / 1000:g} KB (read on demand, soft alarm; "
              f"split or shorten when one is read often): {', '.join(longs[:5])}" + (" ..." if len(longs) > 5 else ""))
+    from guards import outdated  # here, not at the top: the guards import this file
+    old = outdated(os.path.realpath(cdir))
+    if old:
+        rep["notes"].append(f"the guards turned on here are an older copy; to refresh them: {old}")
     for norm, where in seen.items():
         if len(where) > 1:
             warn(f"same line in {len(where)} config files ({', '.join(sorted(where))}): \"{norm[:70]}\"")

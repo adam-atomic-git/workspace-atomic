@@ -10,7 +10,9 @@ Source pages show no date: the date is when they were read.
 | `.claude/rules/*.md` with `paths:` load only when Claude reads or writes a matching file. | code.claude.com/docs/en/memory | 13/12/2026 |
 | A CLAUDE.md in a parent folder is loaded even outside the git repository. | local test, Claude Code 2.1.332 | 13/12/2026 |
 | Edit/Write refuse to write through a symbolic link. | local test | 13/12/2026 |
-| Hooks: `PostToolUse` speaks to Claude via JSON `hookSpecificOutput.additionalContext` (or exit 2 + stderr); `SessionStart` plain stdout enters the context; output capped at 10,000 characters; `"shell": "powershell"` runs a hook in PowerShell. | code.claude.com/docs/en/hooks | 19/12/2026 |
+| Hooks: `PostToolUse` speaks to Claude via JSON `hookSpecificOutput.additionalContext` (or exit 2 + stderr); `SessionStart` plain stdout enters the context; output capped at 10,000 characters; `"shell": "powershell"` runs a hook in PowerShell. | code.claude.com/docs/en/hooks | 24/12/2026 |
+| `PreToolUse` refuses a write with `permissionDecision: "deny"`, its reason is shown to Claude; `Stop` sends Claude back to work with `decision: "block"` + `reason` (input `stop_hook_active` tells a second pass, at most 8 in a row); `SessionEnd` cannot speak to Claude: the "save" guard uses `Stop`. | code.claude.com/docs/en/hooks | 24/12/2026 |
+| A plugin's folder (`CLAUDE_PLUGIN_ROOT`) changes when the plugin updates: the guards are copied to `~/.claude/hooks/`. | code.claude.com/docs/en/plugins-reference | 24/12/2026 |
 | Claude Code asks before every write in a `.claude/` folder, even with an allow rule; `claude -p` cannot ask, so the write is refused. | local test, Claude Code 2.1.332 | 19/12/2026 |
 | AGENTS.md is read only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` exists in the working folder or above it (setting "Project instructions" can change this); otherwise import it with `@AGENTS.md`. | code.claude.com/docs/en/memory | 14/12/2026 |
 | A project CLAUDE.md can be `./CLAUDE.md` or `./.claude/CLAUDE.md`. | code.claude.com/docs/en/memory | 14/12/2026 |

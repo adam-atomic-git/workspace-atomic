@@ -30,7 +30,7 @@ Stop as soon as the file is under its alarm; finish the step you are in.
 
 ## Guardrails
 - **Third-party skills and plugins are never edited**: an update overwrites them. `audit.py --config` lists them. Too heavy or unused: offer to disable or uninstall, nothing else.
-- `settings.json` (hooks, permissions): only after a yes, line shown first. Hooks only when asked: not an extra item in the plan.
+- `settings.json` (guards, permissions): only after a yes, lines shown first. Guards: offered once at the end ([hooks.md](hooks.md)), not an extra item in the plan.
 - One plan, one yes: start tokens before, then a table "file → size before → what goes where". Deletions: one list, to the Trash.
 - Re-read each file right before writing it; change only your lines (another conversation may be writing).
 - One file at a time; audit again after each.

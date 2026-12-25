@@ -69,9 +69,24 @@ Then ask Claude: "help me get started with workspace-atomic".
 | audit | checks sizes, duplicates, dead links, paths that no longer exist, projects never filled or named almost the same, and secrets, in your projects, in Claude's own config and in the global rules of your other AIs |
 | restructure | brings a file over its size alarm back under it, without losing anything |
 | walk test | sends an agent with no memory into a project: can it find where things stand in 3 notes? |
-| warn me | Claude writes a small hook for your computer, tests it, and asks before turning it on |
+| warn me | turns on [guards](#guards) that watch your notes by themselves, after your yes |
 | tidy | the tidy flow above (macOS) |
 | undo | puts every moved folder back |
+
+## Guards
+
+Six small checks Claude Code can run by itself. They come with the skill, all off; you choose which ones to turn on, and Claude shows you the exact lines before adding them to its settings.
+
+| Guard | What it does |
+|---|---|
+| `size` | tells Claude when a file it reads at every start grows too long |
+| `secret` | stops a password or a key about to be written in a Markdown note (`.md`) |
+| `rewrite` | stops a rewrite that would erase a good part of a note, so it is checked first |
+| `old-notes` | says at the start when a project's notes have not changed for two weeks |
+| `save` | reminds Claude to update the project's notes after real work |
+| `monthly` | offers a check-up of your notes about once a month |
+
+Ask: "turn on the guards". "Turn them off" takes the lines out again. They run on your computer and send nothing anywhere. They watch what Claude writes with its file tools, not what a terminal command writes. Claude Code only, and only tested on a Mac so far.
 
 ## Requirements
 
@@ -127,6 +142,21 @@ Le skill tourne dans Claude Code et prépare les autres à partir des mêmes not
 | Perplexity, ChatGPT, app Gemini | Claude écrit une fiche courte, dans la limite de l'app, et te dit où la coller |
 
 Demande : « j'utilise aussi Codex et Perplexity sur ce projet ». La fiche collée ne se met pas à jour toute seule : Claude note où tu l'as collée et t'en propose une nouvelle quand une règle change.
+
+### Les gardiens
+
+Six petits contrôles que Claude Code peut lancer tout seul. Ils sont livrés avec le skill, tous éteints : tu choisis lesquels allumer, et Claude te montre les lignes exactes avant de les ajouter à ses réglages.
+
+| Gardien | Ce qu'il fait |
+|---|---|
+| `size` | prévient Claude quand un fichier lu à chaque démarrage devient trop long |
+| `secret` | arrête un mot de passe ou une clé sur le point d'être écrit dans une note Markdown (`.md`) |
+| `rewrite` | arrête une réécriture qui effacerait une bonne partie d'une note, pour vérifier d'abord |
+| `old-notes` | dit au démarrage quand les notes d'un projet n'ont pas bougé depuis deux semaines |
+| `save` | rappelle à Claude de mettre à jour les notes du projet après un vrai travail |
+| `monthly` | propose un contrôle de tes notes environ une fois par mois |
+
+Demande : « allume les gardiens ». « Éteins-les » retire les lignes. Ils tournent sur ton ordinateur et n'envoient rien nulle part. Ils surveillent ce que Claude écrit avec ses outils de fichiers, pas ce qu'écrit une commande du terminal. Claude Code seulement, et testés seulement sur Mac pour l'instant.
 
 ### Installer
 

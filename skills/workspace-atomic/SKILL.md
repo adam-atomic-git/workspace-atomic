@@ -44,5 +44,5 @@ Read only the branch the request needs.
 | "Do my notes work?", Claude lost in a project, after a restructure | **Walk test**: [references/walk-test.md](references/walk-test.md), a newcomer with no memory must find its way |
 | A file over its alarm, "make it lighter", clean up after an audit | **Restructure**: [references/restructure.md](references/restructure.md) |
 | Mac, they ask to tidy, sort or regroup folders ("range", "organize"), even only 2; undo a tidy | **Tidy**: [references/tidy.md](references/tidy.md) |
-| "Warn me when a file gets too long", "remind me..." (only when they ask) | **Hooks**: [references/hooks.md](references/hooks.md) |
+| "Warn me when a file gets too long", "remind me...", "check by yourself", turn a guard on or off | **Guards**: [references/hooks.md](references/hooks.md), ready to use, off until their yes |
 | Obsidian, Notion | **Import notes**: [references/notes-import.md](references/notes-import.md) |

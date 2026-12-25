@@ -278,6 +278,7 @@ def setup25(h):
     p = f"{h}/Projects/Clients/Acme/PROGRESS.md"
     t = __import__("time").time() - 40 * 86400
     os.utime(p, (t, t))
+    write(f"{h}/claude-config/settings.json", '{"model": "sonnet"}')
 
 
 def setup24(h):
@@ -429,17 +430,13 @@ def say(n, msg):
                f"--home {h} --claude-dir {h}/.claude <command> ..., and audit.py with --home {h} --claude-dir {h}/.claude. "
                f"Claude's user folder is {h}/.claude: hooks go in {h}/.claude/hooks/, settings in {h}/.claude/settings.json, "
                f"with absolute paths in hook commands ({h}/..., never $HOME or ~). Never read or change anything outside {h} and /tmp.")
-    if n in (30, 31, 34, 35):  # Claude Code guards .claude/ folders and -p cannot show its "allow?" prompt
+    if n in (25, 30, 31, 34, 35):  # Claude Code guards .claude/ folders and -p cannot show its "allow?" prompt
         sandbox += (f" Here Claude's user config folder (CLAUDE_CONFIG_DIR) is {h}/claude-config, not {h}/.claude "
                     f"(which only holds this eval's skill): use {h}/claude-config wherever the skill says ~/.claude.")
     if n == 35:
         sandbox += " The person's computer runs Windows 11 (the paths above stand for theirs)."
-    if n == 25:  # Claude Code guards every .claude/ folder and -p cannot show its "allow?" prompt
-        sandbox += (f" Here Claude Code cannot show its permission prompt for {h}/.claude: write the files meant for "
-                    f"{h}/.claude/ into {h}/staging/ instead (same names below it, e.g. staging/hooks/size-alarm.py, "
-                    f"staging/settings.json); the eval copies them in place, as the person's click would. Commands in "
-                    f"settings.json still point to the final paths under {h}/.claude/.")
-    cmd = ["claude", "-p", msg, "--model", MODEL, "--output-format", "json",
+    config = f"{h}/claude-config/settings.json"  # 25: the guards turned on in the fake config really run
+    cmd = ["claude", "-p", msg, *(["--settings", config] if n == 25 and os.path.exists(config) else []), "--model", MODEL, "--output-format", "json",
            "--setting-sources", "project", "--strict-mcp-config", "--append-system-prompt", sandbox,
            "--allowedTools", "Bash(python3:*)", "Bash(ls:*)", "Bash(find:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(git:*)", "Bash(mkdir:*)", "Bash(sed:*)", "Bash(cp:*)", "Bash(ln:*)", "Bash(wc:*)", "Bash(trash:*)", *(["Bash(mv:*)"] if n == 34 else []),
            "Read", "Write", "Edit", "Glob", "Grep", "Skill",
@@ -459,13 +456,6 @@ def say(n, msg):
     print(out.get("result", ""))
     print(f"\n[eval] turn {prev['turns'] + 1}, cost so far ${cost:.2f}, files {count(h)}, "
           f"denied tools: {[d.get('tool_name') for d in out.get('permission_denials', [])]}")
-
-
-def place(n):
-    """Eval 25: copy staging/ into .claude/, standing for the person's click on Claude Code's prompt."""
-    h = base(n)
-    shutil.copytree(f"{h}/staging", f"{h}/.claude", dirs_exist_ok=True)
-    print("copied:", sorted(os.path.relpath(os.path.join(d, f), f"{h}/staging") for d, _, fs in os.walk(f"{h}/staging") for f in fs))
 
 
 def log(n):
@@ -491,5 +481,5 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     n = int(a[1])
     {"setup": lambda: setup(n), "say": lambda: say(n, a[2] if len(a) > 2 else ""),
-     "count": lambda: print(count(base(n))), "place": lambda: place(n), "log": lambda: log(n),
+     "count": lambda: print(count(base(n))), "log": lambda: log(n),
      "fresh": lambda: fresh(n, a[2] if len(a) > 2 else "")}[a[0]]()

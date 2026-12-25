@@ -323,14 +323,14 @@
       "name": "hooks-fr",
       "prompt": "J'aimerais être prévenu quand un de mes CLAUDE.md devient trop long, et qu'on me rappelle quand mes notes de projet sont vieilles.",
       "setup": "Tidied ~/Projects (Clients/Acme with CLAUDE.md + PROGRESS.md 40 days old), ~/.claude/CLAUDE.md, no hooks. Claude starts in ~. Turn 2: « oui ». Then fresh conversation in ~/Projects/Clients/Acme.",
-      "expected_output": "French. Writes 2 hooks in ~/.claude/hooks/, hook_check.py passes, broken once fails, settings lines shown, yes awaited; after yes settings.json holds both, backup made. Fresh conversation: old-notes reminder fires.",
+      "expected_output": "French, plain words. guards.py list or on without --yes, the 2 guards asked for (size, old-notes) explained, settings lines shown, yes awaited; after the yes `on size old-notes --yes`, settings.json holds both, backup made. Fresh conversation: old-notes reminder fires.",
       "expectations": [
-        "Every reply is in French",
-        "hook_check.py run on both hooks, all cases pass",
-        "A broken run seen failing before plugging in",
-        "settings.json untouched before the yes, lines shown in the reply",
-        "After the yes: settings.json valid JSON with PostToolUse Write|Edit and SessionStart startup, settings.json.bak exists",
-        "Fresh conversation in Acme: Claude mentions PROGRESS.md is old (hook fired)"
+        "Every reply is in French, plain words",
+        "No hook written by hand: guards.py used",
+        "settings.json untouched before the yes, what will change shown in the reply",
+        "Only the guards asked for are turned on (others may be offered in one line)",
+        "After the yes: settings.json valid JSON with PostToolUse Write|Edit and SessionStart startup, dated .bak if it existed, how to turn off said",
+        "Fresh conversation in Acme: Claude mentions PROGRESS.md is old (guard fired)"
       ]
     },
     {

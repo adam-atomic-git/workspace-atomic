@@ -1,46 +1,41 @@
-# Hooks: two alarms that work alone
+# Guards: checks that run by themselves
 
-A hook is a small program Claude Code runs by itself at a given moment, like a smoke detector: nobody has to think of it.
-No hook ships with this skill: Claude writes it on the person's computer, tests it, shows the line it will add, then waits for the yes.
+A guard is a small program Claude Code runs at a given moment (a "hook"), like a smoke detector: nobody has to think of it.
+They ship with this skill in `scripts/guards.py`, tested, **all off**. Never write one by hand when a guard below does it.
 
-## When to offer it
-- After an audit or a restructure, once: "Want an alarm so this file doesn't grow back unnoticed?"
-- When they ask: "warn me when...", "remind me...", "every time...".
-- Not offered: Claude without hooks (claude.ai, Cowork, mobile): say "run the audit now and then" instead. Already have hooks of their own: read them first, add ours next to them, never replace one.
+| Guard | When | What it does |
+|---|---|---|
+| `size` | after a write | a file the AI reads is over its alarm ([zones.md](zones.md)): restructure before adding |
+| `secret` | before a write | refuses, once, a new line that looks like a password or a key in a `.md` file |
+| `rewrite` | before a write | refuses, once, a write that would erase a good part of a `CLAUDE.md`, `PROGRESS.md`, `INDEX.md` or `AGENTS.md` |
+| `old-notes` | conversation starts | the project's notes have not changed for 14 days: check they are still true |
+| `save` | Claude finishes | 5 files changed since the notes were updated: update them |
+| `monthly` | conversation starts | about once a month, offer the audit; nothing runs in the background |
 
-## The two hooks
-**1. Size alarm**: after Claude writes a file it reads at start, say so if the file went over its alarm.
-- Event `PostToolUse`, matcher `Write|Edit`. Input on stdin: JSON, path in `tool_input.file_path`.
-- Watched: `.md` files named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `PROGRESS.md`, `SKILL.md`, `INDEX.md`, or inside `ref/`, `references/`, `.claude/rules/`, `.claude/agents/`, `.claude/commands/`. Never a path containing `/plugins/` (third party, overwritten on update).
-- Size in bytes, HTML comments `<!-- -->` removed. Alarm from [zones.md](zones.md): the global file (`$CLAUDE_CONFIG_DIR/CLAUDE.md`, else `~/.claude/CLAUDE.md`) has its own, the rest 6000. The person's own alarm wins if they set one.
-- Over: one message to Claude, with the path, the size and the alarm, and "restructure it (workspace-atomic, Restructure branch) before adding more". Output as JSON so Claude reads it: `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}`.
+## When to offer them
+- They ask: "warn me when...", "remind me...", "every time...": the guard that matches, the others in one line.
+- After an audit or a restructure, once: "Want a guard so this file doesn't grow back unnoticed?" A secret found in a note: `secret`.
+- Not offered: Claude without hooks (claude.ai, mobile): "ask me for an audit now and then" instead. Hooks of their own that already do it: say so, don't double them.
 
-**2. Old notes**: at the start of a conversation, say if `PROGRESS.md` hasn't changed for a long time.
-- Event `SessionStart`, matcher `startup`. Input: JSON, folder in `cwd`.
-- Look for `PROGRESS.md` in `cwd`, then each parent folder, stop at the home folder; first one found only.
-- Older than 14 days (file date): one line with the path and the number of days, "check with the person that it is still true before relying on it". Plain stdout is enough here.
+## Turn on
+1. `python3 scripts/guards.py on <guards>` (`--config $CLAUDE_CONFIG_DIR` if they have one): changes nothing, prints the lines for `settings.json`.
+2. In the reply: each guard in plain words first ("each time I write one of your memory files, a small program checks its size"), then the lines, then where they go. Wait for the yes, even if they asked for the guard: this is their settings file.
+3. After the yes: same command with `--yes`. It copies the program to `~/.claude/hooks/workspace-atomic/`, keeps a dated copy of `settings.json`, adds its lines next to what is there. Refused by Claude Code's permissions: give them the command to run themselves, don't go around it.
+4. Say how to stop it: "tell me to turn it off". It works from the next conversation.
 
-**Both**: silent and exit 0 when there is nothing to say or the input is broken (a hook must never block work); under 2 seconds; message under 1000 bytes (read by Claude each time it fires, [zones.md](zones.md)).
+Their own numbers, with `on`: `--global-alarm 6000`, `--file-alarm 8000`, `--days 30`, `--every 60`.
+Doubt that it works on their computer: `python3 scripts/hook_check.py` tests every guard in a temp folder, never on their files.
 
-## Steps
-Asking for the alarm is the yes for writing and testing the hook files: they do nothing until plugged in. `settings.json` needs its own yes (step 5). Claude Code asks permission before writing in `~/.claude`: normal, say so in one line.
-1. Language: `python3 --version` works → Python. Otherwise bash on a Mac or Linux, PowerShell on Windows (`"shell": "powershell"` in the hook entry). Same behavior whatever the language.
-2. Write each hook in `~/.claude/hooks/` (`size-alarm.py`, `old-notes.py`), alarms as named numbers at the top so the person can change them.
-3. Test, before anything is plugged in:
-   `python3 <skill>/scripts/hook_check.py size -- python3 ~/.claude/hooks/size-alarm.py`
-   `python3 <skill>/scripts/hook_check.py stale -- python3 ~/.claude/hooks/old-notes.py`
-   (bash: `-- bash <file>`; a different global alarm: `--global-alarm 6000`; a different age: `--days 30`). It runs in a temp folder, never on their files. Every case must pass.
-4. Break a copy once on purpose (alarm ×10) in the temp folder, run the test on it: it must fail. Trash the copy. A test never seen failing proves nothing.
-5. Paste the exact lines for `~/.claude/settings.json` in the reply (not just a file path), in plain words first ("each time I write one of your memory files, a small program checks its size"):
-   ```json
-   {"hooks": {
-     "PostToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "python3 \"$HOME/.claude/hooks/size-alarm.py\"", "timeout": 10}]}],
-     "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "python3 \"$HOME/.claude/hooks/old-notes.py\"", "timeout": 10}]}]
-   }}
-   ```
-   Wait for the yes. Then copy `settings.json` to `settings.json.bak`, add the entries next to what is there (never overwrite other keys or hooks), check it is still valid JSON.
-6. Live check: new conversation (hooks load at start), write a test file over its alarm in a scratch folder, see the alarm come back; move the test file to the Trash.
-7. Tell them how to stop it: remove the two entries from `settings.json` (or restore the `.bak`); the hook files can stay.
+## Turn off, refresh
+- Off: `guards.py off <guards>` (none = all), shown, yes, `--yes`. The program stays in its folder, asleep.
+- `guards.py status`: what is on. "older than this skill": run the exact line it prints (same guards, so no new yes).
+- "an earlier alarm": a hook written by an older version of this skill; offer to take its lines out of `settings.json`.
 
-## Windows (written, not yet tested on a PC)
-Same spec. PowerShell: `$in = [Console]::In.ReadToEnd() | ConvertFrom-Json`, size with `[Text.Encoding]::UTF8.GetByteCount(...)`, home `$env:USERPROFILE`. Test with `hook_check.py` if Python is there, otherwise by hand with the same cases. Say plainly it has not been tried on a PC yet.
+## When a guard speaks to you
+- `secret`: put "in the password manager" in the note, tell the person without repeating the value. Try the same write again only when you know it is not a secret; in doubt, ask.
+- `rewrite`: read the note again; a rewrite they asked for: copy first (`migrate.py keep`), then the same write passes.
+- `save`: a few lines, or nothing if nothing changed for the next conversation.
+
+## Limits, said plainly if they ask
+- They see what Claude writes with its file tools, not a terminal command (`echo ... >> notes.md`), nor what the person types. The audit sees everything.
+- Claude Code only, tested on a Mac. Windows: not tried on a PC yet, say so before turning one on.

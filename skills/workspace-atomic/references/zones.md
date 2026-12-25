@@ -31,4 +31,4 @@ Where each one reads its rules (Codex, Gemini, Copilot, Cursor, Devin, Vibe), an
 Climb only when the need is real.
 1. `CLAUDE.md` + `PROGRESS.md` per project (or `CLAUDE.local.md`). Enough for most people.
 2. `INDEX.md`, `ref/` for long documents, a `CLAUDE.md` per kind of work (`Clients/CLAUDE.md`), `.claude/rules/` with `paths:` for some files only.
-3. Hooks for rules that must never break, regular `audit.py`.
+3. Guards ([hooks.md](hooks.md)) for what must never be forgotten, regular `audit.py`.

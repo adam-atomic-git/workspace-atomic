@@ -1067,29 +1067,114 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
-    # v1 lot 4: hook checker
-    def test_hook_check(self):
-        """hook_check.py passes the reference hooks and fails a broken one."""
-        check, ref = os.path.join(ROOT, "scripts", "hook_check.py"), os.path.join(ROOT, "tests", "hooks_ref")
-        code, out = run(check, "size", "--", sys.executable, f"{ref}/size_alarm.py")
+    # 1.4: guards
+    def test_guards_work_and_the_check_can_fail(self):
+        """hook_check.py passes the guards as they are, and fails each one once broken."""
+        check = os.path.join(ROOT, "scripts", "hook_check.py")
+        code, out = run(check)
         self.assertEqual(code, 0, out)
-        self.assertIn("10/10 cases passed", out)
-        code, out = run(check, "stale", "--", sys.executable, f"{ref}/stale_notes.py")
-        self.assertEqual(code, 0, out)
-        broken = f"{self.home}/broken.py"
-        write(broken, read(f"{ref}/size_alarm.py").replace("= 4000, 6000", "= 40000, 60000"))
-        code, out = run(check, "size", "--", sys.executable, broken)
-        self.assertEqual(code, 1, out)
-        self.assertIn("FAIL project CLAUDE.md over its alarm", out)
-        code, out = run(check, "size", "--global-alarm", "4300", "--", sys.executable, f"{ref}/size_alarm.py")
-        self.assertIn("FAIL global CLAUDE.md", out)  # the hook says 4000: the person's alarm must match
+        self.assertIn("7/7 guards passed", out)
+        good = read(f"{ROOT}/scripts/guards.py")
+        for guard, old, new in (
+                ("size", "if size > alarm:", "if size > alarm * 10:"),
+                ("secret", "x.strip() not in old and has_secret(x)", "x.strip() in old and has_secret(x)"),
+                ("rewrite", "len(lost) >= 12 or", "len(lost) >= 1 or"),
+                ("old-notes", 'age > conf["days"]', 'age > conf["days"] * 10'),
+                ("save", "not updated_since(note, seen", "updated_since(note, seen"),
+                ("monthly", "if last is None or time.time()", "if last is None and time.time()"),
+                ("broken input", "        except Exception:  # a guard", "        except KeyError:  # a guard")):
+            self.assertEqual(good.count(old), 1, old)
+            d = f"{self.home}/broken-{guard}"
+            shutil.copytree(f"{ROOT}/scripts", d, ignore=shutil.ignore_patterns("__pycache__"))
+            write(f"{d}/guards.py", good.replace(old, new))
+            code, out = run(check, "--guards", f"{d}/guards.py")
+            self.assertEqual(code, 1, f"{guard}: {out}")
+            self.assertIn(f"FAIL {guard}", out)
 
-    def test_hook_alarms_match_zones(self):
-        """hooks.md takes its numbers from zones.md: the reference hook and the checker agree with audit.py."""
-        sys.path.insert(0, os.path.join(ROOT, "scripts"))
-        import audit, hook_check
-        self.assertEqual(hook_check.ALARM, audit.ALARM["project"])
-        self.assertIn(f"= {audit.ALARM['global']}, {audit.ALARM['project']}", read(f"{ROOT}/tests/hooks_ref/size_alarm.py"))
+    def guards(self, *args):
+        return run(os.path.join(ROOT, "scripts", "guards.py"), *args, "--config", f"{self.home}/.claude")
+
+    def test_guards_on_off_keeps_settings(self):
+        """Off until the yes; other settings and hooks untouched; off puts them back exactly."""
+        f = f"{self.home}/.claude/settings.json"
+        theirs = {"model": "opus", "hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine.sh"}]}],
+            "Notification": []}, "note": "\u00e9t\u00e9"}
+        write(f, json.dumps(theirs))
+        os.chmod(f, 0o600)
+        before = read(f)
+        code, out = self.guards("on")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Nothing changed yet", out)
+        self.assertEqual(read(f), before)
+        self.assertFalse(os.path.exists(f"{self.home}/.claude/hooks"))
+        code, out = self.guards("on", "size", "--yes", "--global-alarm", "6000")
+        self.assertEqual(code, 0, out)
+        now = json.loads(read(f))
+        self.assertEqual(list(now["hooks"]), ["PreToolUse", "Notification", "PostToolUse"])
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        self.assertEqual([read(f"{self.home}/.claude/{x}") for x in os.listdir(f"{self.home}/.claude") if x.endswith(".bak")], [before])
+        self.guards("on", "secret", "--yes")
+        self.guards("on", "secret", "--yes")  # twice: still one line per event
+        now = json.loads(read(f))
+        self.assertEqual([len(now["hooks"][e]) for e in ("PreToolUse", "PostToolUse")], [2, 1])
+        out = self.guards("status")[1]
+        self.assertIn("on  size", out)
+        self.assertIn("on  secret", out)
+        self.assertIn("off save", out)
+        self.assertEqual(json.loads(read(f"{self.home}/.claude/hooks/workspace-atomic/guards.json")),
+                         {"global_alarm": 6000, "on": ["size", "secret"]})
+        self.guards("off", "size", "--yes")
+        self.assertNotIn("PostToolUse", json.loads(read(f))["hooks"])
+        self.guards("off", "--yes")
+        self.assertEqual(json.loads(read(f)), theirs)
+
+    def test_guards_refuse_broken_settings_and_spot_an_old_copy(self):
+        f = f"{self.home}/.claude/settings.json"
+        write(f, '{"model": "opus", // a comment\n}')
+        before = read(f)
+        code, out = self.guards("on", "--yes")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(read(f), before)
+        latin = '{"model": "caf\u00e9"}'.encode("latin-1")  # read badly, never written back
+        with open(f, "wb") as fh:
+            fh.write(latin)
+        self.assertEqual(self.guards("on", "--yes")[0], 1)
+        with open(f, "rb") as fh:
+            self.assertEqual(fh.read(), latin)
+        write(f, '{"model": "opus"}')
+        os.chmod(f, 0)
+        self.assertEqual(self.guards("on", "--yes")[0], 1)
+        os.chmod(f, 0o600)
+        self.assertEqual(json.loads(read(f)), {"model": "opus"})
+        for odd in ('{"a": 1e400}', '{"env": {"A": "1"}, "env": {"B": "2"}}', '{"a": "\\ud800"}'):  # would come back changed
+            write(f, odd)
+            self.assertEqual(self.guards("on", "--yes")[0], 1, odd)
+            self.assertEqual(read(f), odd)
+        self.assertEqual(os.listdir(f"{self.home}/.claude"), ["settings.json"])
+        os.remove(f)
+        real = f"{self.home}/dotfiles/settings.json"  # settings kept elsewhere, behind a link
+        write(real, "{}")
+        os.symlink(real, f)
+        self.assertEqual(self.guards("on", "size", "save", "--yes")[0], 0)
+        self.assertTrue(os.path.islink(f))
+        self.assertIn("guards.py", read(real))
+        self.assertNotIn("older", self.guards("status")[1])
+        copy = f"{self.home}/.claude/hooks/workspace-atomic/audit.py"
+        write(copy, read(copy) + "# older\n")
+        self.assertIn("older than this skill", self.guards("status")[1])
+        where = os.path.realpath(f"{self.home}/.claude")
+        line = f'guards.py on size save --yes --config "{where}"'
+        self.assertIn(line, self.guards("status")[1])
+        self.assertIn(line, run(AUDIT, "--config", f"{self.home}/.claude")[1])
+        link = f"{self.home}/linked"  # the installed copy, reached through a link, turns itself off
+        os.symlink(where, link)
+        code, out = run(f"{link}/hooks/workspace-atomic/guards.py", "off", "size", "--yes", "--config", link)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("on  size", self.guards("status")[1])
+        write(real, "{}")  # lines taken out by hand: no refresh without a new yes
+        self.assertNotIn("older", self.guards("status")[1])
+        self.assertNotIn("guards.py on", run(AUDIT, "--config", f"{self.home}/.claude")[1])
 
     # 1.3: false secret alerts, other AIs
     def test_secret_lines(self):
@@ -1209,7 +1294,7 @@ class FakeHome(unittest.TestCase):
         text = read(f"{ROOT}/SKILL.md")
         self.assertLessEqual(len(text.encode()), audit.ALARM["skill"])
         self.assertLessEqual(len(audit.frontmatter(text)), audit.ALARM["description"])
-        for f in ("welcome", "ai-tools"):
+        for f in ("welcome", "ai-tools", "hooks"):
             self.assertLessEqual(os.path.getsize(f"{ROOT}/references/{f}.md"), audit.ALARM["reference"], f)
             self.assertIn(f"references/{f}.md", text)
 

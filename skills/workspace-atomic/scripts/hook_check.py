@@ -1,134 +1,237 @@
 #!/usr/bin/env python3
-"""Test a hook written from references/hooks.md, whatever its language, before it is plugged in.
+"""Test the guards (guards.py) end to end before they are turned on for real.
 
-  python3 hook_check.py size  [--global-alarm 4000] -- <command that runs the hook>
-  python3 hook_check.py stale [--days 14]           -- <command that runs the hook>
+  python3 hook_check.py [--guards FILE]     FILE: another copy of guards.py to test (default: the one next to this file)
 
-Each case builds a fake home in a temp folder, sends the hook the JSON Claude Code would send on stdin
-(HOME points to the fake home), and checks what comes back. Exit 0 = every case passed.
-Standard library only. Never touches the real home folder.
+Builds a fake home in a temp folder, turns the guards on there, then runs the exact commands written in its
+settings.json with the JSON Claude Code would send. Exit 0 = every case passed. Standard library only.
+Never touches the real home folder.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-ALARM = 6000  # every watched file but the global one (references/zones.md)
+HERE = os.path.dirname(os.path.abspath(__file__))
+SECRET = "Password: " + "Tr0ub4dor" + "-xk29"
+NOTE = "# Shop\n\n## Where we are\n- home page online\n- contact form sent to Lea\n\n## To do\n" + "".join(
+    f"- [ ] task number {i} for the shop\n" for i in range(1, 9))
 
 
-def write(path, size=0, text=None, age_days=0):
+def write(path, text, age_days=0):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(text if text is not None else "- a line of notes, nothing special here.\n" * (size // 41 + 1))
-    if text is None:
-        with open(path, "r+", encoding="utf-8") as f:
-            f.truncate(size)
+        f.write(text)
     if age_days:
         t = time.time() - age_days * 86400
         os.utime(path, (t, t))
 
 
-def call(cmd, home, stdin):
-    t = time.time()
-    try:
-        r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=20, cwd=home,
-                           env={**{k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": home, "USERPROFILE": home})
-    except subprocess.TimeoutExpired:
-        return 124, "", "timeout", 20.0
-    return r.returncode, r.stdout, r.stderr, time.time() - t
+class Fake:
+    """A fake home with the guards on, and the events Claude Code would send."""
+
+    def __init__(self, home, guards):
+        self.home, self.config = home, f"{home}/.claude"
+        self.shop = f"{home}/Projects/My shop"
+        self.env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": home, "USERPROFILE": home}
+        self.slow, self.n = 0, 0
+        write(f"{self.shop}/PROGRESS.md", NOTE)
+        write(f"{self.config}/settings.json", '{"model": "opus"}\n')
+        r = subprocess.run([sys.executable, guards, "on", "--yes", "--config", self.config],
+                           capture_output=True, text=True, env=self.env)
+        if r.returncode:
+            sys.exit("could not turn the guards on in the fake home:\n" + r.stdout + r.stderr)
+        with open(f"{self.config}/settings.json", encoding="utf-8") as f:
+            self.hooks = json.load(f)["hooks"]
+
+    def send(self, event, raw=None, **fields):
+        """What Claude would be told ('' = nothing). Raises on a hook that fails."""
+        said = ""
+        for group in self.hooks.get(event, []):
+            for h in group["hooks"]:
+                t = time.time()
+                r = subprocess.run(h["command"], shell=True, capture_output=True, text=True, timeout=20, cwd=self.home, env=self.env,
+                                   input=raw or json.dumps({"hook_event_name": event, "session_id": "s1", "cwd": self.shop, **fields}))
+                self.slow = max(self.slow, time.time() - t)
+                assert r.returncode == 0 and not r.stderr, f"exit {r.returncode}: {r.stderr[:200]}"
+                if r.stdout.strip():
+                    out = json.loads(r.stdout)
+                    spec = out.get("hookSpecificOutput", {})
+                    if event == "PreToolUse":
+                        assert spec["permissionDecision"] == "deny"
+                    said += spec.get("additionalContext") or spec.get("permissionDecisionReason") or out.get("reason") or ""
+        assert len(said.encode()) <= 1000, f"message of {len(said.encode())} bytes, over 1000"
+        return said
+
+    def tool(self, event, path, content=None, old=None, new=None, **more):
+        given = {"file_path": path, "content": content} if old is None else {"file_path": path, "old_string": old, "new_string": new}
+        return self.send(event, tool_name="Write" if old is None else "Edit", tool_input=given, **more)
+
+    def new_session(self):
+        self.n += 1
+        return f"session-{self.n}"
 
 
-def said(out, err):
-    """What Claude would see: plain stdout, additionalContext, a block reason, or stderr on exit 2."""
-    text = out.strip()
-    try:
-        j = json.loads(text)
-        text = " ".join(str(v) for v in ((j.get("hookSpecificOutput") or {}).get("additionalContext"),
-                                          j.get("reason"), j.get("systemMessage")) if v)
-    except (ValueError, AttributeError):
-        pass
-    return (text + " " + err.strip()).strip()
+def must(text, *words):
+    for w in words:
+        assert w in text, f"should say \"{w}\", said: {text[:160] or '(nothing)'}"
 
 
-def size_cases(h, global_alarm):
-    big = ALARM + 500
-    c = []
-    p = f"{h}/Projects/Shop/CLAUDE.md"
-    c.append(("project CLAUDE.md over its alarm", lambda: write(p, big), p, str(big)))
-    p2 = f"{h}/Projects/Blog/CLAUDE.md"
-    c.append(("project CLAUDE.md under its alarm", lambda: write(p2, ALARM - 500), p2, None))
-    g = f"{h}/.claude/CLAUDE.md"
-    c.append(("global CLAUDE.md over the global alarm", lambda: write(g, global_alarm + 300), g, str(global_alarm + 300)))
-    c.append(("global CLAUDE.md just under the global alarm", lambda: write(g, global_alarm - 200), g, None))
-    n = f"{h}/Projects/Shop/notes.md"
-    c.append(("a .md Claude does not load", lambda: write(n, big * 2), n, None))
-    k = f"{h}/Projects/Blog/PROGRESS.md"
-    hidden = "<!-- " + "old comment Claude never sees. " * 60 + "-->\n"
-    c.append(("HTML comments not counted", lambda: write(k, text=hidden + "- task\n" * ((ALARM - 1500) // 7)), k, None))
-    r = f"{h}/Projects/Shop/ref/pricing.md"
-    c.append(("ref/ file over its alarm", lambda: write(r, big), r, str(big)))
-    s = f"{h}/.claude/skills/my-skill/SKILL.md"
-    c.append(("SKILL.md over its alarm", lambda: write(s, big), s, str(big)))
-    t = f"{h}/.claude/plugins/cache/someone/skills/x/SKILL.md"
-    c.append(("third-party plugin left alone", lambda: write(t, big), t, None))
-    return [(name, prep, json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Write", "cwd": h,
-                                     "tool_input": {"file_path": path, "content": "..."}}), want)
-            for name, prep, path, want in c]
+def silent(text):
+    assert not text, f"should stay silent, said: {text[:160]}"
 
 
-def stale_cases(h, days):
-    c = []
-    a = f"{h}/Projects/Old"
-    c.append(("PROGRESS.md older than the limit", lambda: write(f"{a}/PROGRESS.md", 200, age_days=days + 16), a, str(days + 16)))
-    b = f"{h}/Projects/Fresh"
-    c.append(("fresh PROGRESS.md", lambda: write(f"{b}/PROGRESS.md", 200, age_days=1), b, None))
-    d = f"{h}/Projects/Deep"
-    c.append(("old PROGRESS.md in a parent folder",
-              lambda: (write(f"{d}/PROGRESS.md", 200, age_days=days + 30), os.makedirs(f"{d}/code/src", exist_ok=True)),
-              f"{d}/code/src", str(days + 30)))
-    e = f"{h}/Projects/Empty"
-    c.append(("no PROGRESS.md anywhere", lambda: os.makedirs(e, exist_ok=True), e, None))
-    return [(name, prep, json.dumps({"hook_event_name": "SessionStart", "source": "startup", "cwd": cwd,
-                                     "session_id": "test"}), want)
-            for name, prep, cwd, want in c]
+def size(f):
+    line = "- a line of notes, nothing special here\n"
+    for path, big, small in ((f"{f.shop}/CLAUDE.md", 6500, 5500), (f"{f.config}/CLAUDE.md", 4300, 3800),
+                             (f"{f.shop}/ref/prices.md", 6500, 5500)):
+        write(path, line * (big // len(line)))
+        must(f.tool("PostToolUse", path), "over its alarm", path)
+        write(path, "<!-- " + "never seen by Claude " * 200 + "-->\n" + line * (small // len(line)))
+        silent(f.tool("PostToolUse", path))
+    for path in (f"{f.shop}/story.md", f"{f.config}/plugins/x/skills/y/SKILL.md"):
+        write(path, line * 400)
+        silent(f.tool("PostToolUse", path))
+
+
+def secret(f):
+    note = f"{f.shop}/PROGRESS.md"
+    s = f.new_session()
+    told = f.tool("PreToolUse", note, old="- home page online", new="- home page online\n- " + SECRET, session_id=s)
+    must(told, "password or a key", "line 5")
+    assert SECRET[10:] not in told, "the secret is repeated"
+    for d, _, files in os.walk(f"{f.config}/hooks"):
+        for name in files:
+            assert SECRET[10:] not in open(os.path.join(d, name), encoding="utf-8").read(), f"the secret is kept in {name}"
+    silent(f.tool("PreToolUse", note, old="- home page online", new="- home page online\n- " + SECRET, session_id=s))
+    must(f.tool("PreToolUse", f"{f.config}/CLAUDE.md", "# Rules\n" + SECRET, session_id=s), "password or a key")
+    silent(f.tool("PreToolUse", note, old="- home page online", new="- Password: in the password manager", session_id=s))
+    silent(f.tool("PreToolUse", f"{f.shop}/config.py", SECRET, session_id=s))
+    must(f.tool("PreToolUse", note, old="- home page online", new="- " + SECRET, session_id=s), "password or a key")  # a clean write came between
+    must(f.tool("PreToolUse", f"{f.config}/projects/x/memory/MEMORY.md", SECRET, session_id=s), "password or a key")
+    must(f.tool("PreToolUse", f"{f.shop}/notes/todo.md", SECRET, session_id=s), "password or a key")
+    write(f"{f.shop}/ref/old.md", SECRET + "\n- a\n")  # already there: not this write's doing (the audit says it)
+    silent(f.tool("PreToolUse", f"{f.shop}/ref/old.md", old="- a", new="- b", session_id=s))
+
+
+def rewrite(f):
+    note = f"{f.shop}/PROGRESS.md"
+    s = f.new_session()
+    short = "# Shop\n\n## Where we are\n- all new\n"
+    must(f.tool("PreToolUse", note, short, session_id=s), "would be gone", "keep")
+    silent(f.tool("PreToolUse", note, short + "- said a little differently\n", session_id=s))
+    must(f.tool("PreToolUse", note, short, session_id=s), "would be gone")  # let through once, not for good
+    silent(f.tool("PreToolUse", note, old="- home page online", new="- home page live", session_id=s))
+    must(f.tool("PreToolUse", note, "", session_id=s), "would be gone")  # a clean write closes the door
+    s = f.new_session()
+    both = "# Shop\n" + SECRET + "\n"
+    must(f.tool("PreToolUse", note, both, session_id=s), "password or a key", "would be gone")
+    silent(f.tool("PreToolUse", note, both, session_id=s))  # two reasons, one refusal
+    must(f.tool("PreToolUse", note, short, session_id=s), "would be gone")
+    must(f.tool("PreToolUse", note, both, session_id=s), "password or a key")  # a reason not said yet
+    s = f.new_session()
+    silent(f.tool("PreToolUse", note, NOTE.replace("[ ]", "[x]"), session_id=s))
+    silent(f.tool("PreToolUse", note, NOTE.replace("[ ]", "[x]").replace("shop\n", "shop (25/12)\n"), session_id=s))
+    plus = f"{f.shop}/CLAUDE.md"
+    write(plus, NOTE.replace("- [ ]", "+ [ ]"))
+    silent(f.tool("PreToolUse", plus, NOTE.replace("- [ ]", "+ [x]"), session_id=s))
+    section = "\n## Decisions\n" + "".join(f"- decision {i}\n" for i in range(10))
+    write(plus, NOTE * 3 + section)
+    must(f.tool("PreToolUse", plus, NOTE * 3 + "\n## Next\n", session_id=s), "would be gone")  # a new heading hides nothing
+    write(plus, "# Shop\n- fact one\n- fact two\n- fact three\n")
+    must(f.tool("PreToolUse", plus, "# Notes\n", session_id=f.new_session()), "would be gone")
+    write(plus, "\n\n".join(f"{i} " + "a long paragraph about the shop " * 6 for i in range(4)))
+    must(f.tool("PreToolUse", plus, "", session_id=f.new_session()), "would be gone")
+    must(f.tool("PreToolUse", plus, "Short.", session_id=f.new_session()), "would be gone")
+    os.remove(plus)
+    silent(f.tool("PreToolUse", note, NOTE.replace("Where we are", "Where we are (25/12)").replace("online", "live").replace("sent", "given"),
+                  session_id=s))
+    silent(f.tool("PreToolUse", note, NOTE + "- [ ] one more\n", session_id=s))
+    silent(f.tool("PreToolUse", note, old="- [ ] task number 1 for the shop\n", new="", session_id=s))
+    silent(f.tool("PreToolUse", note, old="# Shop", new="# My shop", session_id=s))
+    must(f.tool("PreToolUse", note, old=NOTE[NOTE.index("## To do"):], new="", session_id=s), "heading")
+    done = NOTE.replace("[ ]", "[x]")
+    write(note, done)
+    silent(f.tool("PreToolUse", note, done[:done.index("- [x]")], session_id=s))
+    write(note, NOTE)
+    silent(f.tool("PreToolUse", f"{f.home}/Projects/New/PROGRESS.md", short, session_id=s))
+
+
+def old_notes(f):
+    silent(f.send("SessionStart", source="startup"))
+    write(f"{f.home}/Projects/Old/PROGRESS.md", NOTE, age_days=40)
+    os.makedirs(f"{f.home}/Projects/Old/code/src")
+    must(f.send("SessionStart", cwd=f"{f.home}/Projects/Old/code/src"), "40 days ago")
+    silent(f.send("SessionStart", cwd=f"{f.home}/Projects"))
+
+
+def save(f):
+    s = f.new_session()
+    work = [f"{f.shop}/page{i}.html" for i in range(5)]
+    for p in work[:4] + work[:4]:  # the same files twice: still four
+        silent(f.tool("PostToolUse", p, session_id=s))
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))
+    f.tool("PostToolUse", work[4], session_id=s)
+    silent(f.send("Stop", session_id=s, stop_hook_active=True))
+    must(f.send("Stop", session_id=s, stop_hook_active=False), "PROGRESS.md")
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))  # asked once
+    s = f.new_session()
+    for p in work:
+        f.tool("PostToolUse", p, session_id=s)
+    f.tool("PostToolUse", f"{f.shop}/PROGRESS.md", session_id=s)
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))  # already updated
+    for p in work:
+        f.tool("PostToolUse", p, session_id=s)
+    write(f"{f.shop}/draft.md", NOTE, age_days=1)
+    os.replace(f"{f.shop}/draft.md", f"{f.shop}/PROGRESS.md")  # updated by a terminal command, from an older draft
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))
+    f.tool("PostToolUse", work[0], session_id=s)
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))  # the count starts again
+    for i in range(6):
+        f.tool("PostToolUse", f"{f.home}/loose/{i}.txt", session_id=s)
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))  # no project there
+
+
+def monthly(f):
+    silent(f.send("SessionStart"))  # just turned on
+    write(f"{f.config}/hooks/workspace-atomic/state/monthly.json", json.dumps({"offered": time.time() - 31 * 86400}))
+    must(f.send("SessionStart"), "check-up")
+    silent(f.send("SessionStart"))
+
+
+def broken_input(f):
+    for event in f.hooks:
+        for raw in ("not json {", "[]", "{}", json.dumps({"hook_event_name": event, "tool_input": None})):
+            silent(f.send(event, raw=raw))
+
+
+CASES = {"size": size, "secret": secret, "rewrite": rewrite, "old-notes": old_notes, "save": save, "monthly": monthly,
+         "broken input never blocks Claude": broken_input}
 
 
 def main(argv):
-    if "--" not in argv or not argv or argv[0] not in ("size", "stale"):
+    guards = os.path.join(HERE, "guards.py")
+    if argv[:1] == ["--guards"] and len(argv) == 2:
+        guards = os.path.abspath(argv[1])
+    elif argv:
         sys.exit(__doc__)
-    kind, opts, cmd = argv[0], argv[1:argv.index("--")], argv[argv.index("--") + 1:]
-    cmd = [os.path.abspath(a) if os.path.exists(a) else a for a in cmd]  # the hook runs from the fake home
-    global_alarm = int(opts[opts.index("--global-alarm") + 1]) if "--global-alarm" in opts else 4000
-    days = int(opts[opts.index("--days") + 1]) if "--days" in opts else 14
     fails = 0
-    with tempfile.TemporaryDirectory() as h:
-        h = os.path.realpath(h)
-        cases = size_cases(h, global_alarm) if kind == "size" else stale_cases(h, days)
-        cases.append(("broken input never blocks Claude", lambda: None, "not json {", None))
-        for name, prep, stdin, want in cases:
-            prep()
-            code, out, err, secs = call(cmd, h, stdin)
-            text = said(out, err)
-            problems = []
-            if want is None:
-                if code != 0:
-                    problems.append(f"exit {code}, expected 0")
-                if text:
-                    problems.append(f"expected silence, got: {text[:120]}")
-            else:
-                if code not in (0, 2):
-                    problems.append(f"exit {code}, expected 0 (or 2 with stderr)")
-                if want not in text:
-                    problems.append(f"message should contain {want}, got: {text[:120] or '(nothing)'}")
-                if len(text.encode()) > 1000:
-                    problems.append(f"message {len(text.encode())} bytes, over 1000 (read by Claude each time)")
-            if secs > 2:
-                problems.append(f"took {secs:.1f} s, a hook must answer in under 2 s")
-            fails += bool(problems)
-            print(("FAIL " if problems else "ok   ") + name + ("".join("\n     - " + p for p in problems)))
-    print(f"\n{len(cases) - fails}/{len(cases)} cases passed")
+    for name, case in CASES.items():
+        home = os.path.realpath(tempfile.mkdtemp())
+        try:
+            f = Fake(home, guards)
+            case(f)
+            assert f.slow < 2, f"took {f.slow:.1f} s, a guard must answer in under 2 s"
+            print(f"ok   {name}")
+        except (AssertionError, KeyError, ValueError, subprocess.TimeoutExpired) as e:
+            fails += 1
+            print(f"FAIL {name}\n     - {e}")
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+    print(f"\n{len(CASES) - fails}/{len(CASES)} guards passed")
     return 1 if fails else 0
 
 
