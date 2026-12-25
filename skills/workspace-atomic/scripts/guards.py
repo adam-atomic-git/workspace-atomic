@@ -52,6 +52,7 @@ WATCHED = NOTES | {"SKILL.md"}
 WATCHED_DIRS = ("/ref/", "/references/", "/.claude/rules/", "/.claude/agents/", "/.claude/commands/")
 SAVED_IN = ("PROGRESS.md", "CLAUDE.local.md")  # where a project says where it stands
 SAVE_AFTER = 5      # different files changed since the last update of the notes
+PYTHON = "python3" if os.name != "nt" else "python"  # as typed in a terminal
 RETRY = 15 * 60     # seconds during which a refused write may be tried again
 DEFAULTS = {"on": [], "days": 14, "every": 30}  # alarms: audit.py, unless the person set their own
 
@@ -302,7 +303,7 @@ def before_write(ev, conf):
                        "line, without repeating it. Not a secret at all (a file path, an ordinary word)? Try again, it will pass.")
         if why:
             out.append(f"{named[0]}: {why}. Another conversation may have written them. Read the note again, then change only your "
-                       f"own lines. If the person asked for this rewrite: keep a copy (python3 \"{HERE}/migrate.py\" keep "
+                       f"own lines. If the person asked for this rewrite: keep a copy ({PYTHON} \"{slashes(HERE)}/migrate.py\" keep "
                        "<the note>), then try again, it will pass.")
     if not found or may_pass(ev.get("session_id"), found):
         return None
@@ -417,10 +418,31 @@ def run():
 # ---------- on, off, status ----------
 
 def ours(entry):
-    return MARK in slashes(str(entry.get("command", "")))
+    return any(MARK in slashes(str(x)) for x in (entry.get("command", ""), *(entry.get("args") or ())))
 
 
-def merged(settings, on, program):
+def call(program, ai):
+    """The part of a hook line that starts the guards. Windows has no sh: Claude Code starts Python itself, without a
+    terminal ("args"); Codex goes through cmd or PowerShell, and "cmd /d /c call" is read the same way by both."""
+    if os.name != "nt":
+        return {"command": f'python3 "{slashes(program)}" run'}
+    python = sys.executable  # "python3" there may be a shortcut to the Microsoft Store
+    if ai == "claude":
+        return {"command": python, "args": [program, "run"]}
+    return {"command": f'cmd /d /c call "{python}" "{program}" run'}
+
+
+def lost_python(settings):
+    """Windows: the Python our lines start, when it is no longer there (updated, removed); else None."""
+    for groups in settings.get("hooks", {}).values():
+        for e in (e for g in groups for e in g.get("hooks", []) if ours(e)):
+            named = e["command"] if e.get("args") else (re.match(r'cmd /d /c call "([^"]+)"', e["command"]) or [None, None])[1]
+            if named and not os.path.exists(named):
+                return named
+    return None
+
+
+def merged(settings, on, program, ai):
     """The settings with our lines for these guards; every other key and hook as it was."""
     new = json.loads(json.dumps(settings))
     hooks = new.setdefault("hooks", {})
@@ -436,10 +458,9 @@ def merged(settings, on, program):
             hooks[event] = groups
         else:
             del hooks[event]
-    python = "python3" if os.name != "nt" else f'"{slashes(sys.executable)}"'
     for event, (matcher, served) in EVENTS.items():
         if set(served) & set(on):
-            entry = {"hooks": [{"type": "command", "command": f'{python} "{slashes(program)}" run', "timeout": 10}]}
+            entry = {"hooks": [{"type": "command", **call(program, ai), "timeout": 10}]}
             hooks.setdefault(event, []).append({"matcher": matcher, **entry} if matcher else entry)
     if not hooks and "hooks" not in settings:
         del new["hooks"]
@@ -503,6 +524,9 @@ def main(argv):
         except Exception:  # a guard must never block the work
             pass
         return 0
+    for out in (sys.stdout, sys.stderr):  # Windows: names and text with accents or symbols
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("list", "status", "on", "off"))
     ap.add_argument("guards", nargs="*", metavar="GUARD")
@@ -564,6 +588,9 @@ def main(argv):
             print(f"installed but not in {filename}: after the person's yes, run \"on\" again")
         if a.ai == "codex" and on and live:
             print("Codex runs them only once approved: typing /hooks in Codex (app: Settings > Hooks) shows it")
+        gone = lost_python(settings)
+        if gone:
+            print(f"careful: the guards cannot start, {gone} is no longer there; after the person's yes, run \"on\" again")
         old = outdated(config, a.ai)
         if old:
             print(f"the installed copy is older than this skill; to refresh it: {old}")
@@ -571,7 +598,7 @@ def main(argv):
 
     names = a.guards or list(GUARDS)
     want = [g for g in GUARDS if (g in on or g in names if a.action == "on" else g in on and g not in names)]
-    new = merged(settings, want, os.path.join(place, "guards.py"))
+    new = merged(settings, want, os.path.join(place, "guards.py"), a.ai)
     for g in want if a.action == "on" else [g for g in on if g not in want]:
         print(f"{a.action}: {g}, {GUARDS[g]}")
     if not a.yes:

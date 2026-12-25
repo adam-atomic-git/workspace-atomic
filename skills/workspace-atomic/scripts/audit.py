@@ -649,6 +649,9 @@ def notes_elsewhere(home, root, skip=(), max_dirs=20000):
 
 
 def main(argv):
+    for out in (sys.stdout, sys.stderr):  # Windows: names and text with accents or symbols
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(encoding="utf-8", errors="backslashreplace")
     opts = {}
     for flag in ("--claude-dir", "--config", "--home"):
         if flag in argv:

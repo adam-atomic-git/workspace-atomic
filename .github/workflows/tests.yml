@@ -1,0 +1,49 @@
+name: tests
+on:
+  push:
+    branches: [main, windows]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.9", "3.x"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python skills/workspace-atomic/tests/test_scripts.py
+  # the guards inside the real programs, with a pretend model (no account, no key)
+  real-ai:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        ai: [claude, codex]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: npm install -g ${{ matrix.ai == 'claude' && '@anthropic-ai/claude-code' || '@openai/codex' }}
+      - run: ${{ matrix.ai }} --version
+      - run: python skills/workspace-atomic/tests/real_ai.py ${{ matrix.ai }}
+      - name: again without Git for Windows, with Python in a folder whose name has a space
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Rename-Item "C:\Program Files\Git" "Git-away"
+          python -m venv "C:\Jean Paul\venv"
+          & "C:\Jean Paul\venv\Scripts\python.exe" skills\workspace-atomic\tests\real_ai.py ${{ matrix.ai }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "C:\Jean Paul\venv\Scripts\python.exe" skills\workspace-atomic\scripts\hook_check.py --ai ${{ matrix.ai }}
+          exit $LASTEXITCODE

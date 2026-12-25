@@ -17,6 +17,9 @@ import sys
 import tempfile
 import time
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRET = "Password: " + "Tr0ub4dor" + "-xk29"
 NOTE = "# Shop\n\n## Where we are\n- home page online\n- contact form sent to Lea\n\n## To do\n" + "".join(
@@ -41,7 +44,7 @@ class Fake:
         settings = f"{self.config}/{'settings.json' if ai == 'claude' else 'hooks.json'}"
         self.shop = f"{home}/Projects/My shop"
         self.env = {**{k: v for k, v in os.environ.items() if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")}, "HOME": home, "USERPROFILE": home}
-        self.slow, self.n = 0, 0
+        self.slow, self.n, self.turn = 0, 0, False
         write(f"{self.shop}/PROGRESS.md", NOTE)
         write(settings, '{"model": "opus"}\n' if ai == "claude" else "{}")
         r = subprocess.run([sys.executable, guards, "on", "--yes", "--ai", ai, "--config", self.config],
@@ -51,13 +54,22 @@ class Fake:
         with open(settings, encoding="utf-8") as f:
             self.hooks = json.load(f)["hooks"]
 
+    def how(self, h):
+        """Started as the AI does: Claude Code without a shell when there are "args"; Codex on Windows with cmd or PowerShell, in turn."""
+        if "args" in h:
+            return {"args": [h["command"], *h["args"]]}
+        self.turn = not self.turn
+        if os.name == "nt" and self.turn:
+            return {"args": ["powershell", "-NoProfile", "-Command", h["command"]]}
+        return {"args": h["command"], "shell": True}
+
     def send(self, event, raw=None, **fields):
         """What Claude would be told ('' = nothing). Raises on a hook that fails."""
         said = ""
         for group in self.hooks.get(event, []):
             for h in group["hooks"]:
                 t = time.time()
-                r = subprocess.run(h["command"], shell=True, capture_output=True, text=True, timeout=20, cwd=self.home, env=self.env,
+                r = subprocess.run(**self.how(h), capture_output=True, text=True, encoding="utf-8", timeout=20, cwd=self.home, env=self.env,
                                    input=raw or json.dumps({"hook_event_name": event, "session_id": "s1", "cwd": self.shop, **fields}))
                 self.slow = max(self.slow, time.time() - t)
                 assert r.returncode == 0 and not r.stderr, f"exit {r.returncode}: {r.stderr[:200]}"
@@ -314,7 +326,7 @@ def main(argv):
     if a.only:
         cases = {a.only: cases[a.only]}
     for name, case in cases.items():
-        home = os.path.realpath(tempfile.mkdtemp())
+        home = os.path.realpath(tempfile.mkdtemp(prefix="Zo\u00e9 Paul "))  # a name with a space and an accent
         try:
             f = Fake(home, guards, a.ai)
             case(f)

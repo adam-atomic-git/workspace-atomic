@@ -798,11 +798,19 @@ def cmd_apply(args):
     return 0 if len(moved) == len(journal["moves"]) else 1
 
 
+def mac_only():
+    log("error: moving folders works on macOS only. On this system, set up memory in place: "
+        "init PROJECT_DIR (or init --private for a shared project), then audit.py.")
+    return 1
+
+
 def cmd_undo(args):
     with open(args.journal, encoding="utf-8") as f:
         journal = json.load(f)
     if journal.get("kind") == "wikilinks":
         return undo_wikilinks(journal, args)
+    if journal.get("kind") != "kept" and sys.platform != "darwin":
+        return mac_only()
     errs = 0
 
     def act(desc, fn):
@@ -945,18 +953,23 @@ def would_go(journal):
     return gone
 
 
+# not a Mac: a folder of ours, the system's own bin has no simple command
+TRASH, TRASH_NAME = (((".Trash",), "the Trash") if sys.platform == "darwin" else
+                     ((".workspace-atomic", "replaced"), "~/.workspace-atomic/replaced"))
+
+
 def to_trash(path, journal):
     """Trash, never delete: macOS `trash` for the real home, else the home's .Trash folder (tests)."""
     home = journal.get("home") or os.path.expanduser("~")
     if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")) and shutil.which("trash"):
         if subprocess.run(["trash", path], capture_output=True).returncode == 0:
             return
-    bin_ = os.path.join(home, ".Trash")
+    bin_ = os.path.join(home, *TRASH)
     os.makedirs(bin_, exist_ok=True)
     dst = os.path.join(bin_, os.path.basename(path))
     if os.path.lexists(dst):
         dst += " " + dt.datetime.now().strftime("%H%M%S%f")
-    os.rename(path, dst)
+    shutil.move(path, dst)  # maybe on another disk
 
 
 def tidy_journal(path):
@@ -1035,7 +1048,7 @@ def restore_kept(journal, act):
             to_trash(k["path"], journal)
             shutil.copy2(k["backup"], k["path"])
             k["state"] = "undone"
-        act(f"restore the note as it was before: {k['path']} (the version changed since goes to the Trash)", back)
+        act(f"restore the note as it was before: {k['path']} (the version changed since goes to {TRASH_NAME})", back)
     return errs
 
 
@@ -1174,7 +1187,7 @@ def cmd_wikilinks(args):
     changed, unresolved, todo = 0, [], []
     md_files = sorted({p for ps in index.values() for p in ps if p.lower().endswith(".md")})
     for p in md_files:
-        with open(p, encoding="utf-8", errors="surrogateescape") as f:
+        with open(p, encoding="utf-8", errors="surrogateescape", newline="") as f:  # line endings kept as they are
             text = f.read()
 
         def repl(m):
@@ -1213,7 +1226,7 @@ def cmd_wikilinks(args):
                                      "state": "pending"})
         write_journal(jpath, journal)
         for f, (p, new) in zip(journal["files"], todo):
-            with open(p, "w", encoding="utf-8", errors="surrogateescape") as fh:
+            with open(p, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
                 fh.write(new)
             f["state"] = "done"
         write_journal(jpath, journal)
@@ -1258,6 +1271,9 @@ def undo_wikilinks(journal, args):
 
 
 def main(argv=None):
+    for out in (sys.stdout, sys.stderr):  # Windows: names and text with accents or symbols
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(prog="migrate.py", description=__doc__.split("\n")[0])
     ap.add_argument("--home", help="home folder (tests); default: ~")
     ap.add_argument("--claude-dir", help="Claude Code config folder; default: $CLAUDE_CONFIG_DIR or ~/.claude")
@@ -1271,10 +1287,8 @@ def main(argv=None):
     s = sub.add_parser("keep"); s.add_argument("files", nargs="+"); s.set_defaults(f=cmd_keep)
     s = sub.add_parser("wikilinks"); s.add_argument("dir"); s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_wikilinks)
     args = ap.parse_args(argv)
-    if args.cmd in ("scan", "check", "apply", "undo") and sys.platform != "darwin":
-        log("error: moving folders works on macOS only. On this system, set up memory in place: "
-            "init PROJECT_DIR (or init --private for a shared project), then audit.py.")
-        return 1
+    if args.cmd in ("scan", "check", "apply") and sys.platform != "darwin":
+        return mac_only()
     return args.f(args)
 
 
