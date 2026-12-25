@@ -162,6 +162,11 @@ def find_memory(root):
     return sorted(found), sorted(projects)
 
 
+def short(path, base):
+    """The path seen from base, written with / on every system."""
+    return os.path.relpath(path, base).replace(os.sep, "/")
+
+
 def same_file(a, b):
     return os.path.realpath(a) == os.path.realpath(b)
 
@@ -309,7 +314,7 @@ def audit_config(cdir, rep):
     rep["config"] = {"dir": cdir, "files": [], "third_party": [], "startup_tokens_est": 0}
     seen = {}
     for p, zone, tp in config_files(cdir):
-        rel = "config/" + os.path.relpath(p, cdir)
+        rel = "config/" + short(p, cdir)
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
                 raw = f.read()
@@ -351,7 +356,7 @@ def audit_config(cdir, rep):
     from guards import outdated  # here, not at the top: the guards import this file
     old = outdated(os.path.realpath(cdir))
     if old:
-        rep["notes"].append(f"the guards turned on here are an older copy; to refresh them: {old}")
+        rep["notes"].append(f"the guards turned on here are an older copy, or can no longer start; to refresh them: {old}")
     for norm, where in seen.items():
         if len(where) > 1:
             warn(f"same line in {len(where)} config files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
@@ -392,7 +397,7 @@ def audit_ai_tools(cdir, home, rep):
             from guards import outdated
             old = outdated(os.path.realpath(d), "codex")
             if old:
-                rep["notes"].append(f"Codex: the guards turned on there are an older copy; to refresh them: {old}")
+                rep["notes"].append(f"Codex: the guards turned on there are an older copy, or can no longer start; to refresh them: {old}")
         files, size, repeated, same, broken, read = [], 0, set(), False, False, set()
         for p in (p for pat in patterns for p in sorted(glob.glob(os.path.join(glob.escape(d), pat), recursive=True))):
             if os.path.islink(p) and not os.path.exists(p):
@@ -447,9 +452,9 @@ def audit(root, cdir=None, not_projects=()):
     projects = {d for d in projects if os.path.realpath(d) not in skip}  # config folders are not projects
     seen, read_as, names = {}, {}, {}
     for p in files:  # every name a file is read under: a link gives it the checks of its own name
-        names.setdefault(os.path.realpath(p), []).append(os.path.relpath(p, root))
+        names.setdefault(os.path.realpath(p), []).append(short(p, root))
     for p in sorted(files, key=lambda f: (os.path.islink(f), os.path.basename(f) != "CLAUDE.md")):  # real files first
-        rel = os.path.relpath(p, root)
+        rel = short(p, root)
         if os.path.islink(p):
             note(f"{rel}: symbolic link (Claude's Edit/Write refuse to write through it)")
         real = os.path.realpath(p)
@@ -470,7 +475,7 @@ def audit(root, cdir=None, not_projects=()):
         read_as[real] = info
         known_as = {os.path.basename(x) for x in names[real]}
         # a list in ref/ is read on demand: soft alarm, like a skill reference
-        if all(os.sep + "ref" + os.sep in os.sep + x for x in names[real]):
+        if all("/ref/" in "/" + x for x in names[real]):
             if size > ALARM["project"]:
                 note(f"{rel}: {size / 1000:.1f} KB, over {ALARM['project'] / 1000:g} KB but read on demand "
                      "(split only if it is read often)")
@@ -514,15 +519,15 @@ def audit(root, cdir=None, not_projects=()):
         agents = [w for w in where if os.path.basename(w) == "AGENTS.md"]
         source = [w for w in where if w not in agents]
         family = len(source) == 1 and os.path.basename(source[0]) == "CLAUDE.md" and agents and all(
-            (os.path.dirname(a) + os.sep).startswith(os.path.dirname(source[0]) + os.sep)
+            (os.path.dirname(a) + "/").startswith(os.path.dirname(source[0]) + "/")
             and os.path.dirname(a) != os.path.dirname(source[0]) for a in agents)
         if len(where) > 1 and not family and len(agents) != len(where):
             warn(f"same line in {len(where)} files ({', '.join(sorted(where))}): \"{norm[:70]}\"")
     for d in sorted(projects):
         if name_local(d) and git_shares(d):
-            err(f"{os.path.relpath(d, root) or '.'}/CLAUDE.local.md: not ignored by git, your private notes "
+            err(f"{short(d, root) or '.'}/CLAUDE.local.md: not ignored by git, your private notes "
                 "would be shared (run migrate.py init --private on this folder)")
-        rel = os.path.relpath(d, root)
+        rel = short(d, root)
         prog = os.path.join(d, "PROGRESS.md")
         if d != root and not os.path.exists(prog) and not name_local(d):
             note(f"{rel}: CLAUDE.md without PROGRESS.md (fine if nothing is open)")
@@ -552,7 +557,7 @@ def audit(root, cdir=None, not_projects=()):
         # a folder inside the other is part of the same project
         same = [d for d in same if not any(d != o and d.startswith(o + os.sep) for o in same)]
         if len(same) > 1:
-            note(f"projects with almost the same name: {', '.join(os.path.relpath(d, root) for d in same)} "
+            note(f"projects with almost the same name: {', '.join(short(d, root) for d in same)} "
                  "(two projects: names that differ; one: a single folder)")
     if len(subs) > 1:
         # the projects folder may sit below the audited root (audit run on the home folder)
@@ -573,7 +578,7 @@ def audit(root, cdir=None, not_projects=()):
     if root.startswith(icloud):
         for d, dirs, _ in os.walk(root):
             if ".git" in dirs:
-                note(f"{os.path.relpath(d, root)}: git repository inside iCloud (risk of corruption)")
+                note(f"{short(d, root)}: git repository inside iCloud (risk of corruption)")
             dirs[:] = [x for x in dirs if x not in SKIP]
     # Claude reads AGENTS.md only when no CLAUDE.md exists in the folder or above it.
     for p in files:
@@ -593,7 +598,7 @@ def audit(root, cdir=None, not_projects=()):
             cur = os.path.dirname(cur)
         # a link to a CLAUDE.md Claude already reads hides nothing
         if chain and "@AGENTS.md" not in own and not any(same_file(p, c) for c in chain):
-            warn(f"{os.path.relpath(p, root)}: ignored by Claude (a CLAUDE.md exists here or above); "
+            warn(f"{short(p, root)}: ignored by Claude (a CLAUDE.md exists here or above); "
                  "add the line @AGENTS.md to this folder's CLAUDE.md")
     # Codex reads no AGENTS.md above the git root: a family keeps a copy in each project.
     families = {}
@@ -601,9 +606,9 @@ def audit(root, cdir=None, not_projects=()):
         families.setdefault(os.path.dirname(d), []).append(d)
     for parent, kids in families.items():
         has = [k for k in kids if os.path.isfile(os.path.join(k, "AGENTS.md"))]
-        lack = [os.path.relpath(k, root) for k in kids if k not in has]
+        lack = [short(k, root) for k in kids if k not in has]
         if has and lack:
-            warn(f"projects without AGENTS.md next to projects with one ({os.path.relpath(parent, root)}): "
+            warn(f"projects without AGENTS.md next to projects with one ({short(parent, root)}): "
                  f"{', '.join(sorted(lack))}; Codex sees no family rule there, copy them in")
     rep["projects"] = len(projects)
     # Claude loads the CLAUDE.md of the folder AND of every parent folder: count the whole chain inside root.
@@ -613,11 +618,11 @@ def audit(root, cdir=None, not_projects=()):
         total, cur = 0, d
         while True:
             for c in ("CLAUDE.md", "CLAUDE.local.md", os.path.join(".claude", "CLAUDE.md")):
-                total += tokens.get(os.path.relpath(os.path.join(cur, c), root), 0)
+                total += tokens.get(short(os.path.join(cur, c), root), 0)
             if cur == root or not cur.startswith(root):
                 break
             cur = os.path.dirname(cur)
-        rep["startup_tokens_est"][os.path.relpath(d, root)] = total
+        rep["startup_tokens_est"][short(d, root)] = total
     return rep
 
 

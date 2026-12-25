@@ -69,7 +69,7 @@ class Fake:
         for group in self.hooks.get(event, []):
             for h in group["hooks"]:
                 t = time.time()
-                r = subprocess.run(**self.how(h), capture_output=True, text=True, encoding="utf-8", timeout=20, cwd=self.home, env=self.env,
+                r = subprocess.run(**self.how(h), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, cwd=self.home, env=self.env,
                                    input=raw or json.dumps({"hook_event_name": event, "session_id": "s1", "cwd": self.shop, **fields}))
                 self.slow = max(self.slow, time.time() - t)
                 assert r.returncode == 0 and not r.stderr, f"exit {r.returncode}: {r.stderr[:200]}"
@@ -107,7 +107,7 @@ def signed(sign, text):
 
 def must(text, *words):
     for w in words:
-        assert w in text, f"should say \"{w}\", said: {text[:160] or '(nothing)'}"
+        assert w.replace("\\", "/") in text.replace("\\", "/"), f"should say \"{w}\", said: {text[:160] or '(nothing)'}"
 
 
 def silent(text):

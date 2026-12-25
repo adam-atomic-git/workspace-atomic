@@ -68,8 +68,8 @@ def log(msg):
 
 
 def key(p):
-    """Compare paths the way macOS does: Unicode form and case do not matter."""
-    return unicodedata.normalize("NFC", p).casefold()
+    """Compare paths the way macOS and Windows do: Unicode form, case and kind of slash do not matter."""
+    return unicodedata.normalize("NFC", p).casefold().replace(os.sep, "/")
 
 
 def inside(p, parent):

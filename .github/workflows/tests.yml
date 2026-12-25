@@ -37,6 +37,7 @@ jobs:
       - run: npm install -g ${{ matrix.ai == 'claude' && '@anthropic-ai/claude-code' || '@openai/codex' }}
       - run: ${{ matrix.ai }} --version
       - run: python skills/workspace-atomic/tests/real_ai.py ${{ matrix.ai }}
+      - run: python skills/workspace-atomic/tests/real_ai.py ${{ matrix.ai }} --no-python
       - name: again without Git for Windows, with Python in a folder whose name has a space
         if: runner.os == 'Windows'
         shell: powershell
@@ -44,6 +45,8 @@ jobs:
           Rename-Item "C:\Program Files\Git" "Git-away"
           python -m venv "C:\Jean Paul\venv"
           & "C:\Jean Paul\venv\Scripts\python.exe" skills\workspace-atomic\tests\real_ai.py ${{ matrix.ai }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "C:\Jean Paul\venv\Scripts\python.exe" skills\workspace-atomic\tests\real_ai.py ${{ matrix.ai }} --no-python
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "C:\Jean Paul\venv\Scripts\python.exe" skills\workspace-atomic\scripts\hook_check.py --ai ${{ matrix.ai }}
           exit $LASTEXITCODE

@@ -75,7 +75,12 @@ def save(path, data, like=None):
         f.write("\n")
     if like:  # settings may hold private values: same access rights as before
         shutil.copymode(like, tmp)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except OSError:  # Windows: read-only, or open in another program
+        os.chmod(tmp, 0o600)
+        os.remove(tmp)
+        raise
 
 
 def state_file(session):
@@ -491,13 +496,12 @@ def plugged(settings):
 
 
 def outdated(config, ai="claude"):
-    """The command that refreshes the guards on, when their installed copy is not the one of this skill; else None."""
+    """The command that repairs the guards on, when their copy is not the one of this skill or their Python is gone; else None."""
     place = os.path.join(config, "hooks", "workspace-atomic")
-    if HERE == os.path.realpath(place) or all(same(os.path.join(HERE, f), os.path.join(place, f)) for f in FILES):
-        return None
+    current = HERE == os.path.realpath(place) or all(same(os.path.join(HERE, f), os.path.join(place, f)) for f in FILES)
     try:
-        on = load(os.path.join(place, "guards.json"), {}).get("on", [])
-        if not on or not plugged(load(os.path.join(config, AIS[ai][2]), {})):
+        on, settings = load(os.path.join(place, "guards.json"), {}).get("on", []), load(os.path.join(config, AIS[ai][2]), {})
+        if not on or not plugged(settings) or (current and not lost_python(settings)):
             return None  # lines taken out by hand: turning on again needs a new yes
     except (AttributeError, TypeError):
         return None
@@ -590,8 +594,8 @@ def main(argv):
             print("Codex runs them only once approved: typing /hooks in Codex (app: Settings > Hooks) shows it")
         gone = lost_python(settings)
         if gone:
-            print(f"careful: the guards cannot start, {gone} is no longer there; after the person's yes, run \"on\" again")
-        old = outdated(config, a.ai)
+            print(f"careful: the guards cannot start, {gone} is no longer there; to repair them: {outdated(config, a.ai)}")
+        old = not gone and outdated(config, a.ai)
         if old:
             print(f"the installed copy is older than this skill; to refresh it: {old}")
         return 0
@@ -609,6 +613,9 @@ def main(argv):
         print("\nNothing changed yet. After the person's yes: same command with --yes")
         return 0
 
+    if text and os.name == "nt" and not os.access(set_file, os.W_OK):  # Windows cannot replace such a file
+        print(f"{set_file} is read-only: nothing changed.")
+        return 1
     if want:
         os.makedirs(place, exist_ok=True)
         if HERE != os.path.realpath(place):

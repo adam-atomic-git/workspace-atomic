@@ -20,6 +20,9 @@ AUDIT = os.path.join(ROOT, "scripts", "audit.py")
 REAL_MAC = {"CLAUDE_CODE_SESSION_ID", "CODEX_HOME", "COPILOT_HOME", "VIBE_HOME"}
 
 
+mac = unittest.skipUnless(sys.platform == "darwin", "moving folders is for macOS only")
+
+
 def set_shared(path):
     """Mark a folder the way macOS marks an iCloud folder shared with other people."""
     import ctypes, plistlib
@@ -31,7 +34,9 @@ def set_shared(path):
 def run(script, *args, cwd=None, env=None):
     if script == AUDIT and "--home" not in args:  # never scan the real home folder
         env = {"HOME": tempfile.gettempdir() + "/no-such-home", **(env or {})}
-    r = subprocess.run([sys.executable, script, *args], capture_output=True, text=True, timeout=60, cwd=cwd,
+    if env and "HOME" in env:
+        env = {**env, "USERPROFILE": env["HOME"]}  # its name on Windows
+    r = subprocess.run([sys.executable, script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=cwd,
                        env={**{k: v for k, v in os.environ.items() if k not in REAL_MAC}, **(env or {})})
     return r.returncode, r.stdout + r.stderr
 
@@ -98,6 +103,7 @@ class FakeHome(unittest.TestCase):
                           (f"{h}/Downloads/devis client", f"{r}/Clients/Devis")])
 
     # scan
+    @mac
     def test_scan_signals(self):
         out = os.path.join(self.home, "scan.json")
         code, _ = run(MIGRATE, "--home", self.home, "scan", "--json", out)
@@ -111,10 +117,12 @@ class FakeHome(unittest.TestCase):
         self.assertNotIn("Pictures", data)
 
     # check
+    @mac
     def test_check_ok(self):
         code, out = run(MIGRATE, "--home", self.home, "check", self.good_plan())
         self.assertEqual(code, 0, out)
 
+    @mac
     def test_check_refuses(self):
         h, r = self.home, self.root
         os.makedirs(f"{r}/Clients/Deja", exist_ok=True)
@@ -137,6 +145,7 @@ class FakeHome(unittest.TestCase):
         self.assertIn("inside Documents", out)
 
     # apply / undo: nothing ever lost
+    @mac
     def test_apply_undo_roundtrip(self):
         plan = self.good_plan()
         before = snapshot(self.home)
@@ -154,6 +163,7 @@ class FakeHome(unittest.TestCase):
         self.assertTrue(os.path.isfile(f"{self.home}/Desktop/mon appli/main.swift"))
         self.assertEqual(snapshot(self.home), before)
 
+    @mac
     def test_undo_removes_what_the_tidy_created(self):
         plan = self.good_plan()
         before = snapshot(self.home)
@@ -187,6 +197,7 @@ class FakeHome(unittest.TestCase):
                     after[hashlib.sha1(fh.read() + f.encode()).hexdigest()] -= 1
         self.assertEqual({k: v for k, v in after.items() if v}, before)
 
+    @mac
     def test_undo_keeps_root_with_other_files(self):
         os.makedirs(self.root, exist_ok=True)
         write(f"{self.root}/mine.txt", "mine")
@@ -198,6 +209,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.root)), [".context-ladder", "mine.txt"])
         self.assertFalse(os.path.exists(f"{self.root}/Produits"))
 
+    @mac
     def test_created_refuses_what_was_there(self):
         os.makedirs(self.root, exist_ok=True)
         write(f"{self.root}/INDEX.md", "mine")
@@ -212,6 +224,7 @@ class FakeHome(unittest.TestCase):
         self.assertTrue(os.path.isfile(f"{self.home}/Downloads/devis client/devis.pdf"))
         self.assertEqual(read(f"{self.root}/INDEX.md"), "mine")
 
+    @mac
     def test_undo_dry_run_matches(self):
         root = f"{self.home}/Work/Projets"
         plan = self.plan([(f"{self.home}/Desktop/mon appli", f"{root}/Produits/Mon appli")], root=root)
@@ -229,6 +242,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse(os.path.exists(f"{self.home}/Work"))
 
+    @mac
     def test_undo_keeps_root_with_wikilinks_backups(self):
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
         journal = out.strip().split("Journal: ")[1]
@@ -246,7 +260,7 @@ class FakeHome(unittest.TestCase):
         code, out = self.m("keep", g)
         self.assertEqual(code, 0, out)
         journal = out.split("Journal: ")[1].split("\n")[0]
-        self.assertTrue(journal.startswith(f"{self.home}/.workspace-atomic/"))
+        self.assertEqual(os.path.dirname(journal), os.path.join(self.home, ".workspace-atomic"))
         write(g, "cleaned once")
         code, out = self.m("keep", g)  # a second copy never replaces the original
         write(g, "cleaned twice")
@@ -256,9 +270,11 @@ class FakeHome(unittest.TestCase):
         code, out = self.m("undo", journal, "--yes")
         self.assertEqual(code, 0, out)
         self.assertEqual(read(g), "original rules")
-        trashed = [read(os.path.join(self.home, ".Trash", f)) for f in os.listdir(f"{self.home}/.Trash")]
+        bin_ = os.path.join(self.home, *((".Trash",) if sys.platform == "darwin" else (".workspace-atomic", "replaced")))
+        trashed = [read(os.path.join(bin_, f)) for f in os.listdir(bin_)]
         self.assertIn("cleaned twice", trashed)  # the changed version is not lost
 
+    @mac
     def test_keep_inside_tidy(self):
         write(f"{self.home}/Desktop/mon appli/CLAUDE.md", "old card")
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
@@ -299,6 +315,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertNotIn("Traceback", out)
 
+    @mac
     def test_keep_note_created_by_tidy(self):
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
         write(f"{self.root}/INDEX.md", "index")
@@ -369,7 +386,7 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, f"{h}/Work", "--home", h, "--claude-dir", f"{h}/.claude")
         self.assertIn("outside", out)
         self.assertIn("Job hunt", out)
-        self.assertIn("Desktop/b", out)
+        self.assertIn(os.path.join("Desktop", "b"), out)
         self.assertNotIn("Preferences", out)
         self.assertNotIn("Work/a", out.split("outside")[1])
 
@@ -503,6 +520,7 @@ class FakeHome(unittest.TestCase):
                     write(f"{t}/{p}/CLAUDE.md", "- **Purpose**: x")
                 self.assertEqual("almost the same name" in run(AUDIT, t)[1], bool(same))
 
+    @mac
     def test_undo_refuses_when_taken(self):
         code, out = run(MIGRATE, "--home", self.home, "apply", self.good_plan(), "--yes")
         journal = out.strip().split("Journal: ")[1]
@@ -569,6 +587,7 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, r)
         self.assertNotIn("INDEX.md missing", out)
 
+    @mac
     def test_app_and_sensitive_folders(self):
         h, r = self.home, self.root
         write(f"{h}/Documents/Zoom/rec.mp4", "v")
@@ -588,6 +607,7 @@ class FakeHome(unittest.TestCase):
         code, out = self.m("check", self.plan([(f"{h}/Documents/identite visuelle Acme", f"{r}/Clients/Acme")]))
         self.assertEqual(code, 0, out)
 
+    @mac
     def test_shared_folders(self):
         h, r = self.home, self.root
         write(f"{h}/Documents/Avec Sam/doc.md", "x")
@@ -605,6 +625,7 @@ class FakeHome(unittest.TestCase):
             self.assertEqual(code, 1, src)
             self.assertIn("shared", out)
 
+    @mac
     def test_shared_folder_reached_through_a_link(self):
         """Bug 14/12: a parent folder that is a LINK to a shared iCloud folder let its notes move out."""
         h, r = self.home, self.root
@@ -618,6 +639,7 @@ class FakeHome(unittest.TestCase):
             self.assertIn("shared", out)
         self.assertTrue(os.path.isfile(f"{h}/iCloud/Sam Studio/Projet/CLAUDE.md"))
 
+    @mac
     def test_notes_for_the_person(self):
         h, r = self.home, self.root
         write(f"{h}/Desktop/mon appli/.venv/pyvenv.cfg", "home = /x")
@@ -629,6 +651,7 @@ class FakeHome(unittest.TestCase):
         self.assertIn("virtual environment", out)
         self.assertIn("leaves iCloud Drive", out)
 
+    @mac
     def test_destinations_clash(self):
         h, r = self.home, self.root
         for moves, want in (
@@ -638,6 +661,7 @@ class FakeHome(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn(want, out)
 
+    @mac
     def test_links_follow_and_come_back(self):
         h, r = self.home, self.root
         app = f"{h}/Desktop/mon appli"
@@ -663,6 +687,7 @@ class FakeHome(unittest.TestCase):
         for p, t in texts.items():
             self.assertEqual(os.readlink(p), t, p)
 
+    @mac
     def test_claude_history_follows(self):
         h, r = self.home, self.root
         app = f"{h}/Desktop/mon appli"
@@ -684,6 +709,7 @@ class FakeHome(unittest.TestCase):
         self.assertTrue(os.path.isfile(f"{P}/{enc(app + '/code')}/s2.jsonl"))
         self.assertTrue(os.path.isfile(f"{P}/{enc(r + '/Produits/Mon appli')}/s4.jsonl"))
 
+    @mac
     def test_link_replaced_by_its_note(self):
         h = self.home
         note = f"{h}/Obsidian/Mon appli/CLAUDE.md"
@@ -705,6 +731,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(os.readlink(link), note)
         self.assertEqual(read(note), "# vraie note")
 
+    @mac
     def test_undo_after_crash_mid_move(self):
         h, r = self.home, self.root
         src, dst = f"{h}/Desktop/mon appli", f"{r}/Produits/Mon appli"
@@ -717,6 +744,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.isfile(f"{src}/main.swift"))
 
+    @mac
     def test_icloud_only_files(self):
         sys.path.insert(0, os.path.join(ROOT, "scripts"))
         import migrate
@@ -760,6 +788,7 @@ class FakeHome(unittest.TestCase):
         self.assertTrue(any("placeholder" in w for w in rep["warnings"]))
 
     # v0.3
+    @mac
     def test_failed_move_stops_and_nothing_follows_it(self):
         h, r = self.home, self.root
         app, devis = f"{h}/Desktop/mon appli", f"{h}/Downloads/devis client"
@@ -780,6 +809,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(os.readlink(f"{h}/Work/to-app"), f"{app}/notes.md")
         self.assertEqual(os.readlink(f"{h}/Work/to-devis"), f"{devis}/devis.pdf")
 
+    @mac
     def test_destination_inside_a_moving_folder(self):
         h, r = self.home, self.root
         os.makedirs(f"{r}/Ancien")
@@ -789,6 +819,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("which moves too", out)
 
+    @mac
     def test_claude_working_inside_a_moving_folder(self):
         app = f"{self.home}/Desktop/mon appli"
         plan = self.plan([(app, f"{self.root}/Mon appli")])
@@ -802,6 +833,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("Claude is working inside", out)
 
+    @mac
     def test_old_paths_named_elsewhere(self):
         h, r = self.home, self.root
         app = f"{h}/Desktop/mon appli"
@@ -823,6 +855,7 @@ class FakeHome(unittest.TestCase):
         self.assertIn("to do by hand", out)
         self.assertEqual(os.readlink(f"{h}/.claude/skills/mon-skill"), f"{r}/Mon appli")
 
+    @mac
     def test_network_share_point_refused(self):
         app = f"{self.home}/Desktop/mon appli"
         code, out = run(MIGRATE, "--home", self.home, "check", self.plan([(app, f"{self.root}/x")]),
@@ -830,6 +863,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("shared with other people", out)
 
+    @mac
     def test_git_worktree_noted(self):
         h = self.home
         write(f"{h}/Desktop/mon appli/.git", f"gitdir: {h}/Documents/site boulangerie/.git/worktrees/x\n")
@@ -839,6 +873,15 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("git worktree (run", out)
         self.assertIn("with worktrees elsewhere", out)
+
+    def test_wikilinks_keep_windows_line_ends(self):
+        d = f"{self.home}/notes"
+        write(f"{d}/Idees.md", "x")
+        with open(f"{d}/Plan.md", "wb") as f:
+            f.write(b"voir [[Idees]]\r\nfin\r\n")
+        run(MIGRATE, "wikilinks", d, "--yes")
+        with open(f"{d}/Plan.md", "rb") as f:
+            self.assertEqual(f.read(), b"voir [Idees](Idees.md)\r\nfin\r\n")
 
     def test_wikilinks_undo(self):
         d = f"{self.home}/notes"
@@ -857,6 +900,7 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, d)
         self.assertNotIn(".context-ladder", out)
 
+    @mac
     def test_undo_after_crash_between_unlink_and_move(self):
         h = self.home
         note, link = f"{h}/Obsidian/P/CLAUDE.md", f"{h}/Work/P/CLAUDE.md"
@@ -891,6 +935,7 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, r)
         self.assertNotIn("ignored by Claude", out)
 
+    @mac
     def test_long_path_history_name(self):
         # Names Claude Code 2.1.332 really created on 14/12/2026 (real runs in /private/tmp).
         sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -924,6 +969,7 @@ class FakeHome(unittest.TestCase):
         code, out = run(AUDIT, r)
         self.assertIn("same line", out)
 
+    @mac
     def test_scan_writes_a_fresh_file_each_time(self):
         paths = []
         for _ in range(2):
@@ -1135,7 +1181,7 @@ class FakeHome(unittest.TestCase):
         os.symlink(f"{self.home}/dot/codex", config)
         code, out = run(guards, "on", "--yes", "--config", config, env={"HOME": self.home})
         self.assertEqual((code, os.listdir(config)), (2, ["config.toml"]), out)
-        os.remove(config)
+        (os.rmdir if os.name == "nt" else os.remove)(config)  # the link, not the folder
         os.rename(f"{self.home}/dot/codex", config)
         code, out = codex("on", "size")
         self.assertIn("Nothing changed yet", out)
@@ -1145,7 +1191,7 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("/hooks", out)
         self.assertEqual(list(json.loads(read(f"{config}/hooks.json"))["hooks"]), ["PostToolUse"])
-        self.assertIn(".codex/hooks/workspace-atomic/guards.py", read(f"{config}/hooks.json"))
+        self.assertIn(".codex/hooks/workspace-atomic/guards.py", read(f"{config}/hooks.json").replace("\\\\", "/"))
         self.assertIn("on  size", codex("status")[1])
         copy = f"{config}/hooks/workspace-atomic/audit.py"
         write(copy, read(copy) + "# older\n")
@@ -1181,7 +1227,8 @@ class FakeHome(unittest.TestCase):
         self.assertEqual(code, 0, out)
         now = json.loads(read(f))
         self.assertEqual(list(now["hooks"]), ["PreToolUse", "Notification", "PostToolUse"])
-        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
         self.assertEqual([read(f"{self.home}/.claude/{x}") for x in os.listdir(f"{self.home}/.claude") if x.endswith(".bak")], [before])
         self.guards("on", "secret", "--yes")
         self.guards("on", "secret", "--yes")  # twice: still one line per event
@@ -1212,7 +1259,7 @@ class FakeHome(unittest.TestCase):
         with open(f, "rb") as fh:
             self.assertEqual(fh.read(), latin)
         write(f, '{"model": "opus"}')
-        os.chmod(f, 0)
+        os.chmod(f, 0)  # unreadable; on Windows: read-only
         self.assertEqual(self.guards("on", "--yes")[0], 1)
         os.chmod(f, 0o600)
         self.assertEqual(json.loads(read(f)), {"model": "opus"})
@@ -1244,6 +1291,16 @@ class FakeHome(unittest.TestCase):
         write(real, "{}")  # lines taken out by hand: no refresh without a new yes
         self.assertNotIn("older", self.guards("status")[1])
         self.assertNotIn("guards.py on", run(AUDIT, "--config", f"{self.home}/.claude")[1])
+
+    def test_guards_say_when_their_python_is_gone(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import guards
+        for ai in ("claude", "codex"):
+            for python, want in ((sys.executable, None), ("C:\\gone\\python.exe", "C:\\gone\\python.exe")):
+                program = "C:\\x\\hooks\\workspace-atomic\\guards.py"
+                entry = {"command": python, "args": [program, "run"]} if ai == "claude" else {"command": f'cmd /d /c call "{python}" "{program}" run'}
+                self.assertEqual(guards.lost_python({"hooks": {"Stop": [{"hooks": [entry, {"command": "theirs.exe", "args": []}]}]}}), want)
+        self.assertIsNone(guards.lost_python({"hooks": {"Stop": [{"hooks": [{"command": 'python3 "/x/hooks/workspace-atomic/guards.py" run'}]}]}}))
 
     # 1.3: false secret alerts, other AIs
     def test_secret_lines(self):
