@@ -181,6 +181,10 @@ Il faut Python 3 (sur un Mac qui ne l'a pas, macOS propose de l'installer : cliq
 
 `python3 skills/workspace-atomic/tests/test_scripts.py` fait tourner chaque script sur un faux dossier personnel, dans un dossier temporaire.
 
+## Contributing
+
+Bug reports and first pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the scripts and the tests, and the [`good first issue`](https://github.com/adam-atomic-git/workspace-atomic/labels/good%20first%20issue) label lists small tasks to start with.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

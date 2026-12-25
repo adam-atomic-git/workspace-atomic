@@ -1,0 +1,32 @@
+name: Something is wrong
+description: A script fails, the audit misses a problem, or it flags something that is fine.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest example
+      description: A few lines of a note, or a small folder tree, that show the problem. Remove names, keys and anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command, or what you asked Claude
+      placeholder: python3 skills/workspace-atomic/scripts/audit.py ~/Projects
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What you got, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: Plugin version, Python version, system, and the AI you use.
+      placeholder: 2.0.0, Python 3.13, Windows 11, Claude Code
+    validations:
+      required: false

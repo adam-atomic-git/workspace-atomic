@@ -1,0 +1,17 @@
+name: Idea
+description: Something to check, another AI to support, something to make easier.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: How your projects and notes are organized, and what got in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: false
