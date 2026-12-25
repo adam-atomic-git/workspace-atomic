@@ -388,6 +388,11 @@ def audit_ai_tools(cdir, home, rep):
         d = (not home and var and os.environ.get(var)) or os.path.join(base, folder)
         if not os.path.isdir(d):
             continue
+        if name == "Codex":
+            from guards import outdated
+            old = outdated(os.path.realpath(d), "codex")
+            if old:
+                rep["notes"].append(f"Codex: the guards turned on there are an older copy; to refresh them: {old}")
         files, size, repeated, same, broken, read = [], 0, set(), False, False, set()
         for p in (p for pat in patterns for p in sorted(glob.glob(os.path.join(glob.escape(d), pat), recursive=True))):
             if os.path.islink(p) and not os.path.exists(p):

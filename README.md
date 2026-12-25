@@ -79,7 +79,7 @@ Then ask Claude: "help me get started with workspace-atomic".
 
 ## Guards
 
-Six small checks Claude Code can run by itself. They come with the skill, all off; you choose which ones to turn on, and Claude shows you the exact lines before adding them to its settings.
+Six small checks Claude Code or Codex can run by itself. They come with the skill, all off; you choose which ones to turn on, and Claude shows you the exact lines before adding them to its settings.
 
 | Guard | What it does |
 |---|---|
@@ -90,7 +90,7 @@ Six small checks Claude Code can run by itself. They come with the skill, all of
 | `save` | reminds Claude to update the project's notes after real work |
 | `monthly` | offers a check-up of your notes about once a month |
 
-Ask: "turn on the guards". "Turn them off" takes the lines out again. They run on your computer and send nothing anywhere. They watch what Claude writes with its file tools, not what a terminal command writes. Claude Code only, and only tested on a Mac so far.
+Ask: "turn on the guards". "Turn them off" takes the lines out again. They run on your computer and send nothing anywhere. They watch what Claude writes with its file tools, not what a terminal command writes. In Codex, say "turn on the guards in Codex", then approve them once in Codex (`/hooks`). Other AIs: not yet. Only tested on a Mac so far.
 
 ## Requirements
 
@@ -149,7 +149,7 @@ Demande : « j'utilise aussi Codex et Perplexity sur ce projet ». La fiche coll
 
 ### Les gardiens
 
-Six petits contrôles que Claude Code peut lancer tout seul. Ils sont livrés avec le skill, tous éteints : tu choisis lesquels allumer, et Claude te montre les lignes exactes avant de les ajouter à ses réglages.
+Six petits contrôles que Claude Code ou Codex peut lancer tout seul. Ils sont livrés avec le skill, tous éteints : tu choisis lesquels allumer, et Claude te montre les lignes exactes avant de les ajouter à ses réglages.
 
 | Gardien | Ce qu'il fait |
 |---|---|
@@ -160,7 +160,7 @@ Six petits contrôles que Claude Code peut lancer tout seul. Ils sont livrés av
 | `save` | rappelle à Claude de mettre à jour les notes du projet après un vrai travail |
 | `monthly` | propose un contrôle de tes notes environ une fois par mois |
 
-Demande : « allume les gardiens ». « Éteins-les » retire les lignes. Ils tournent sur ton ordinateur et n'envoient rien nulle part. Ils surveillent ce que Claude écrit avec ses outils de fichiers, pas ce qu'écrit une commande du terminal. Claude Code seulement, et testés seulement sur Mac pour l'instant.
+Demande : « allume les gardiens ». « Éteins-les » retire les lignes. Ils tournent sur ton ordinateur et n'envoient rien nulle part. Ils surveillent ce que Claude écrit avec ses outils de fichiers, pas ce qu'écrit une commande du terminal. Dans Codex : « allume les gardiens dans Codex », puis approuve-les une fois dans Codex (`/hooks`). Les autres IA : pas encore. Testés seulement sur Mac pour l'instant.
 
 ### Installer
 

@@ -28,6 +28,8 @@ Codex reads nothing above the git root: family rules ([memory.md](memory.md) ste
 - Windows: links need special rights. Keep a copy, with a first line "Copy of `~/.claude/CLAUDE.md`: change that one first"; the audit counts repeated lines.
 - A line only one AI can follow (a Claude skill, a hook) says so: "Claude only: …".
 
+**Guards** (checks that run by themselves): Claude Code and Codex, [hooks.md](hooks.md).
+
 **Check**: a new conversation in each AI: "What are my rules, and where are we on this project?" You cannot open the other AI: give the person this sentence.
 
 ## 3. Apps where rules are pasted

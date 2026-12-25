@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""workspace-atomic guards: small checks Claude Code runs by itself. All off until the person says yes.
+"""workspace-atomic guards: small checks Claude Code or Codex runs by itself. All off until the person says yes.
 
   guards.py list                          the guards, in plain words
   guards.py status                        which are on, and whether the installed copy is up to date
   guards.py on  [GUARD...] [--yes]        turn on (no name: all). Without --yes: only shows what would change
   guards.py off [GUARD...] [--yes]        turn off (no name: all). Same rule
-  guards.py run                           what Claude Code calls (event as JSON on stdin)
+  guards.py run                           what Claude Code or Codex calls (event as JSON on stdin)
 
-Options: --config DIR (default $CLAUDE_CONFIG_DIR or ~/.claude), --global-alarm BYTES, --file-alarm BYTES,
+Options: --ai claude|codex (default claude; each one is turned on by itself), --config DIR (default
+$CLAUDE_CONFIG_DIR or ~/.claude; Codex: $CODEX_HOME or ~/.codex), --global-alarm BYTES, --file-alarm BYTES,
 --days N (notes called old after), --every N (days between two checks offered).
 "on" copies the program to <config>/hooks/workspace-atomic/ (a plugin's own folder changes at each update),
-then adds its lines to settings.json next to what is there, after a dated backup.
+then adds its lines to settings.json (Codex: hooks.json) next to what is there, after a dated backup.
+Codex runs a hook only once the person has approved it, by typing /hooks in Codex.
 A guard never stops the work for good: on any error it stays silent, and what it refuses passes when tried again.
 Standard library only.
 """
@@ -26,22 +28,26 @@ import time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.realpath(__file__))
 FILES = ("guards.py", "audit.py", "migrate.py")  # audit.py: what a secret looks like; migrate.py: copy before a rewrite
-MARK = "/hooks/workspace-atomic/guards.py"  # how our lines are recognised in settings.json
+AIS = {  # (variable that moves the settings folder, usual folder, file with the hooks, files there read in every project)
+    "claude": ("CLAUDE_CONFIG_DIR", "~/.claude", "settings.json", ("CLAUDE.md",)),
+    "codex": ("CODEX_HOME", "~/.codex", "hooks.json", ("AGENTS.md", "AGENTS.override.md")),
+}
+MARK = "/hooks/workspace-atomic/guards.py"  # how our lines are recognised in the settings
 GUARDS = {
-    "size": "says when a file Claude reads grows too long",
+    "size": "says when a file the AI reads grows too long",
     "secret": "stops a password or a key from being written in a note",
     "rewrite": "stops a rewrite that would erase a good part of a note, once, so it is checked first",
     "old-notes": "says at the start when a project's notes have not changed for a long time",
-    "save": "reminds Claude to update the project's notes after real work",
+    "save": "reminds the AI to update the project's notes after real work",
     "monthly": "offers a check-up of the notes about once a month, at the start of a conversation",
 }
-EVENTS = {  # event: (matcher, guards it serves)
+EVENTS = {  # event: (matcher, guards it serves); Codex answers to Write|Edit too, for its apply_patch
     "PreToolUse": ("Write|Edit", ("secret", "rewrite")),
     "PostToolUse": ("Write|Edit", ("size", "save")),
     "SessionStart": ("startup", ("old-notes", "monthly")),
     "Stop": (None, ("save",)),
 }
-NOTES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "PROGRESS.md", "INDEX.md"}
+NOTES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "GEMINI.md", "PROGRESS.md", "INDEX.md"}
 WATCHED = NOTES | {"SKILL.md"}
 WATCHED_DIRS = ("/ref/", "/references/", "/.claude/rules/", "/.claude/agents/", "/.claude/commands/")
 SAVED_IN = ("PROGRESS.md", "CLAUDE.local.md")  # where a project says where it stands
@@ -50,7 +56,7 @@ RETRY = 15 * 60     # seconds during which a refused write may be tried again
 DEFAULTS = {"on": [], "days": 14, "every": 30}  # alarms: audit.py, unless the person set their own
 
 
-# ---------- what Claude Code calls ----------
+# ---------- what the AI calls ----------
 
 def load(path, default):
     try:
@@ -87,9 +93,26 @@ def slashes(path):
     return path.replace("\\", "/")
 
 
+PLAIN = str.maketrans({**dict.fromkeys("\u2018\u2019\u201a\u201b", "'"), **dict.fromkeys("\u201c\u201d\u201e\u201f", '"'),
+                       **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
+                       **dict.fromkeys("\u00a0\u2002\u2003\u2007\u2009\u200a\u202f\u3000", " ")})
+
+
+def plain(line):
+    """Codex finds a line even when its quotes, dashes or spaces are typed another way."""
+    return line.translate(PLAIN).strip()
+
+
+def is_note(path):
+    """A .md file, except in the plugins of the AI itself (~/.claude/plugins); a project may have its own plugins folder."""
+    p = slashes(path)
+    return p.endswith(".md") and not re.search(r"/\.[^/]+/plugins/", p) and not p.startswith(
+        slashes(os.path.dirname(os.path.dirname(HERE))) + "/plugins/")
+
+
 def watched(path):
     p = slashes(path)
-    return p.endswith(".md") and "/plugins/" not in p and (
+    return is_note(p) and (
         os.path.basename(p) in WATCHED or any(d in p for d in WATCHED_DIRS))
 
 
@@ -114,17 +137,112 @@ def after_write(tool, given, before):
     return before.replace(old, new) if given.get("replace_all") else before.replace(old, new, 1)
 
 
+def patched(before, hunks):
+    """The text after an "Update File" of a Codex patch. A hunk that fits nowhere still counts: its lines go in and out."""
+    text, at = before.splitlines(), 0
+    for anchor, body in hunks:
+        old = [x[1:] for x in body if x[:1] != "+"]
+        new = [x[1:] for x in body if x[:1] != "-"]
+        if anchor:
+            at = next((i + 1 for i in range(at, len(text)) if plain(text[i]) == plain(anchor)), at)
+        if not old:
+            at = at if anchor else len(text)
+            text[at:at] = new
+            at += len(new)
+            continue
+        spot = next((i for start in (at, 0) for clean in (str, str.rstrip, str.strip, plain) for i in range(start, len(text) - len(old) + 1)
+                     if clean(text[i]) == clean(old[0]) and [clean(x) for x in text[i:i + len(old)]] == [clean(x) for x in old]), None)
+        if spot is not None:
+            text[spot:spot + len(old)] = new
+            at = spot + len(new)
+        else:
+            for x in body:
+                if x[:1] == "-" and x[1:] in text:
+                    text.remove(x[1:])
+            text += [x[1:] for x in body if x[:1] == "+"]
+    return "\n".join(text)
+
+
+def sections(patch, cwd):
+    """The files of a Codex patch, in order: [(Add, Update or Delete, path, new path when moved, hunks)]."""
+    out = []
+    for line in patch.splitlines():
+        head = re.match(r"\*\*\* (Add|Update|Delete) File: (.+)", line)
+        if head:
+            out.append([head[1], os.path.normpath(os.path.join(cwd, head[2].strip())), None, []])
+        elif not out:
+            continue
+        elif line.startswith("*** Move to: "):
+            out[-1][2] = os.path.normpath(os.path.join(cwd, line[13:].strip()))
+        elif line.startswith("@@"):
+            out[-1][3].append((line[2:].strip(), []))
+        elif not line.startswith("*** "):
+            if not out[-1][3]:
+                out[-1][3].append(("", []))
+            out[-1][3][-1][1].append(line or " ")
+    return out
+
+
+def patch_notes(patch, cwd):
+    """What a Codex patch does to the notes: [(path, before, after, path it is moved from or None)]."""
+    done, moved = {}, set()
+
+    def had(p):
+        return done[p][0] if p in done else "" if p in moved else read(p)
+
+    def now(p):
+        return done[p][1] if p in done else had(p)
+
+    for kind, path, target, hunks in sections(patch, cwd):
+        if not is_note(path) and not is_note(target or path):
+            continue
+        if kind == "Update":
+            after = patched(now(path), hunks)
+        else:  # Delete: empty
+            after = "\n".join(x[1:] for _, body in hunks for x in body if x[:1] == "+") if kind == "Add" else ""
+        if target and target != path:  # its lines go with it: only what is missing there is lost
+            before, origin = had(path) if is_note(path) else "", done[path][2] if path in done else None
+            done.pop(path, None)
+            done[target] = ("\n".join(x for x in (had(target), before) if x), after, origin or path)
+            moved.add(path)
+        else:
+            done[path] = (had(path), after, done[path][2] if path in done else None)
+    return [(p, *x) for p, x in done.items()]
+
+
+def written(ev):
+    """The notes this event is about to write: [(path, before, after, path it is moved from or None)]."""
+    given = ev.get("tool_input") or {}
+    if ev.get("tool_name") == "apply_patch":
+        return patch_notes(given.get("command") or "", ev.get("cwd") or os.getcwd())
+    path = given.get("file_path") or ""
+    if not is_note(path):
+        return []
+    before = read(path)
+    return [(path, before, after_write(ev.get("tool_name"), given, before), None)]
+
+
+def paths(ev):
+    """The files this event wrote, notes last: a patch that updates them too leaves them up to date."""
+    given = ev.get("tool_input") or {}
+    if ev.get("tool_name") == "apply_patch":
+        found = [target or path for _, path, target, _ in sections(given.get("command") or "", ev.get("cwd") or os.getcwd())]
+    else:
+        found = [given["file_path"]] if given.get("file_path") else []
+    return sorted(dict.fromkeys(found), key=lambda p: os.path.basename(p) in SAVED_IN)
+
+
 def lines(text):
-    return [x.strip() for x in text.splitlines() if x.strip()]
+    return [x for x in map(plain, text.splitlines()) if x]
 
 
-def erased(before, after):
-    """Why this write loses too much, or None. Finished tasks may always go."""
+def erased(before, after, elsewhere=()):
+    """Why this write loses too much, or None. Finished tasks may always go, and lines the same write puts in another note."""
     task, title = r"[-*+] \[[ xX]\]\s*", r"#{1,6}\s"
     had = [x for x in lines(before) if not re.match(r"[-*+] \[[xX]\]", x)]
     has = lines(after)
-    ticked = [x for x in has if re.match(r"[-*+] \[[xX]\]", x)]
-    kept, old = set(has), set(had)
+    ticked = [x for x in (*has, *elsewhere) if re.match(r"[-*+] \[[xX]\]", x)]
+    kept, old = {*has, *elsewhere}, set(had)
     lost = [x for x in had if x not in kept
             and not (re.match(task, x) and any(re.sub(task, "", x) in t for t in ticked))]  # a task just ticked is not lost
     new = [x for x in has if x not in old and x not in ticked]
@@ -132,7 +250,7 @@ def erased(before, after):
     fewer = len(titles) > sum(1 for x in new if re.match(title, x))  # a heading reworded is not a heading removed
     size = sum(map(len, had))
     shrunk = sum(map(len, lost)) - sum(map(len, new))  # long paragraphs: few lines, much text
-    if lost and (not has or len(lost) >= 12 or (len(lost) >= 5 and len(lost) * 2 >= len(had))
+    if lost and ((not has and (len(lost) > 2 or len(lost) == len(had))) or len(lost) >= 12 or (len(lost) >= 5 and len(lost) * 2 >= len(had))
                  or (titles and len(lost) >= 3 and (fewer or len(lost) - len(new) >= 3))
                  or (shrunk >= 300 and shrunk * 2 >= size)):
         return f"{len(lost)} of its {len(had)} lines would be gone or reworded" + (
@@ -140,52 +258,59 @@ def erased(before, after):
     return None
 
 
-def may_pass(session, path, secrets, rewrite):
+def may_pass(session, found):
     """True when this write was refused a moment ago for the same reasons: the second try goes through, once.
+    found: {path: (number of secrets, rewrite or not)}, every note of the write; one refusal holds the whole write.
     A clean write in between closes the door again. Kept on disk: counts only, nothing drawn from a secret."""
     f = state_file(session)
     st = load(f, {})
     asked = st.setdefault("refused", {})
-    was = asked.pop(path, None)
-    clean = not secrets and not rewrite
-    again = bool(was) and time.time() - was[0] < RETRY and secrets <= was[1] and (was[2] or not rewrite)
-    if not clean and not again:
-        asked[path] = [time.time(), secrets, bool(rewrite)]
-    if was or not clean:
+    was = {path: asked.pop(path, None) for path in found}
+    bad = {path: x for path, x in found.items() if any(x)}
+
+    def again(path):
+        w, (secrets, rewrite) = was[path], bad[path]
+        return bool(w) and time.time() - w[0] < RETRY and secrets <= w[1] and (w[2] or not rewrite)
+
+    ok = all(again(path) for path in bad)
+    if not ok:
+        for path, (secrets, rewrite) in bad.items():
+            asked[path] = [time.time(), secrets, rewrite]
+    if bad or any(was.values()):
         save(f, st)
-    return clean or again
+    return ok
 
 
 def before_write(ev, conf):
-    given = ev.get("tool_input") or {}
-    path = given.get("file_path") or ""
-    if not path.endswith(".md") or "/plugins/" in slashes(path):
+    found, out = {}, []
+    notes = written(ev)
+    had, has = {n[0]: set(lines(n[1])) for n in notes}, {n[0]: set(lines(n[2])) for n in notes}
+    for path, before, after, origin in notes:
+        others = [p for p in had if p != path]
+        name, secrets, why = os.path.basename(path), [], None
+        if "secret" in conf["on"]:
+            from audit import has_secret
+            old = had[path].union(*(had[p] - has[p] for p in others))  # come from another note: not new
+            secrets = [i for i, x in enumerate(after.splitlines(), 1) if plain(x) not in old and has_secret(x)]
+        if "rewrite" in conf["on"] and before.strip():
+            named = [os.path.basename(p) for p in (origin, path) if p and os.path.basename(p) in NOTES]
+            why = erased(before, after, set().union(*(has[p] - had[p] for p in others))) if named else None
+        found[path] = (len(secrets), bool(why))
+        if secrets:
+            out.append(f"{name}, line {', '.join(map(str, secrets[:5]))}: looks like a password or a key, and notes get copied "
+                       "and synced. Write where it is kept instead (\"in the password manager\") and tell the person in one "
+                       "line, without repeating it. Not a secret at all (a file path, an ordinary word)? Try again, it will pass.")
+        if why:
+            out.append(f"{named[0]}: {why}. Another conversation may have written them. Read the note again, then change only your "
+                       f"own lines. If the person asked for this rewrite: keep a copy (python3 \"{HERE}/migrate.py\" keep "
+                       "<the note>), then try again, it will pass.")
+    if not found or may_pass(ev.get("session_id"), found):
         return None
-    before = read(path)
-    after = after_write(ev.get("tool_name"), given, before)
-    name, found, why = os.path.basename(path), [], None
-    if "secret" in conf["on"]:
-        from audit import has_secret
-        old = set(lines(before))
-        found = [i for i, x in enumerate(after.splitlines(), 1) if x.strip() not in old and has_secret(x)]
-    if "rewrite" in conf["on"] and name in NOTES and before.strip():
-        why = erased(before, after)
-    if may_pass(ev.get("session_id"), path, len(found), why):
-        return None
-    out = []
-    if found:
-        out.append(f"{name}, line {', '.join(map(str, found[:5]))}: looks like a password or a key, and notes get copied and "
-                   "synced. Write where it is kept instead (\"in the password manager\") and tell the person in one line, "
-                   "without repeating it. Not a secret at all (a file path, an ordinary word)? Try again, it will pass.")
-    if why:
-        out.append(f"{name}: {why}. Another conversation may have written them. Read the note again, then change only your "
-                   f"own lines. If the person asked for this rewrite: keep a copy (python3 \"{HERE}/migrate.py\" keep "
-                   "<the note>), then try again, it will pass.")
     return "\n".join(out)
 
 
 def updated_since(note, when):
-    """The note changed by another way than Claude's file tools (terminal, the person, another conversation)."""
+    """The note changed by another way than the AI's file tools (terminal, the person, another conversation)."""
     try:
         st = os.stat(note)
         return max(st.st_mtime, st.st_ctime) > when  # ctime: an older draft moved in its place
@@ -194,9 +319,10 @@ def updated_since(note, when):
 
 
 def after_tool(ev, conf):
-    path = (ev.get("tool_input") or {}).get("file_path") or ""
-    if not path:
-        return None
+    return "\n".join(x for x in (after_file(path, ev, conf) for path in paths(ev)) if x) or None
+
+
+def after_file(path, ev, conf):
     if "save" in conf["on"]:
         note = note_of(os.path.dirname(path))
         if note:
@@ -218,7 +344,7 @@ def after_tool(ev, conf):
     if "size" in conf["on"] and watched(path):
         from audit import ALARM, strip_comments
         config = os.path.dirname(os.path.dirname(HERE))
-        is_global = os.path.realpath(path) == os.path.realpath(os.path.join(config, "CLAUDE.md"))
+        is_global = any(os.path.realpath(path) == os.path.realpath(os.path.join(config, x)) for x in AIS[conf.get("ai", "claude")][3])
         alarm = conf.get("global_alarm", ALARM["global"]) if is_global else conf.get("file_alarm", ALARM["project"])
         size = len(strip_comments(read(path)).encode("utf-8"))
         if size > alarm:
@@ -343,18 +469,31 @@ def plugged(settings):
     return any(ours(e) for groups in settings.get("hooks", {}).values() for g in groups for e in g.get("hooks", []))
 
 
-def outdated(config):
+def outdated(config, ai="claude"):
     """The command that refreshes the guards on, when their installed copy is not the one of this skill; else None."""
     place = os.path.join(config, "hooks", "workspace-atomic")
     if HERE == os.path.realpath(place) or all(same(os.path.join(HERE, f), os.path.join(place, f)) for f in FILES):
         return None
     try:
         on = load(os.path.join(place, "guards.json"), {}).get("on", [])
-        if not on or not plugged(load(os.path.join(config, "settings.json"), {})):
+        if not on or not plugged(load(os.path.join(config, AIS[ai][2]), {})):
             return None  # lines taken out by hand: turning on again needs a new yes
     except (AttributeError, TypeError):
         return None
-    return f'guards.py on {" ".join(on)} --yes --config "{config}"'
+    return f'guards.py on {" ".join(on)} --yes{"" if ai == "claude" else f" --ai {ai}"} --config "{config}"'
+
+
+def hooks_off(toml):
+    """Codex: [features] hooks = false, however it is written."""
+    table = ""
+    for line in re.sub("[\"']", "", toml).splitlines():
+        head = re.match(r"\s*\[+\s*([^\]]+?)\s*\]", line)
+        if head:
+            table = head[1]
+        elif re.match({"features": r"\s*hooks\s*=\s*false", "": r"\s*features\s*(\.\s*hooks\s*=\s*false|=\s*\{.*\bhooks\s*=\s*false)"}
+                      .get(table, "$^"), line):
+            return True
+    return False
 
 
 def main(argv):
@@ -367,7 +506,8 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("list", "status", "on", "off"))
     ap.add_argument("guards", nargs="*", metavar="GUARD")
-    ap.add_argument("--config", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
+    ap.add_argument("--ai", choices=tuple(AIS), default="claude")
+    ap.add_argument("--config")
     ap.add_argument("--yes", action="store_true")
     for opt in ("--global-alarm", "--file-alarm", "--days", "--every"):
         ap.add_argument(opt, type=int)
@@ -375,11 +515,16 @@ def main(argv):
     unknown = [g for g in a.guards if g not in GUARDS]
     if unknown:
         ap.error(f"unknown guard: {', '.join(unknown)} (known: {', '.join(GUARDS)})")
-    config = os.path.realpath(os.path.expanduser(a.config))
+    variable, usual, filename, _ = AIS[a.ai]
+    config = os.path.realpath(os.path.expanduser(a.config or os.environ.get(variable) or usual))
     if a.action != "list" and not os.path.isdir(config):
         ap.error(f"no such folder: {config}")
+    toml = read(os.path.join(config, "config.toml")) if a.ai == "codex" else ""
+    theirs = [os.path.realpath(os.path.expanduser(x)) for x in ("~/.codex", os.environ.get("CODEX_HOME")) if x]
+    if a.action != "list" and a.ai == "claude" and (os.path.basename(config) == ".codex" or config in theirs):
+        ap.error(f"{config} belongs to Codex: add --ai codex")
     place = os.path.join(config, "hooks", "workspace-atomic")
-    conf_file, set_file = os.path.join(place, "guards.json"), os.path.realpath(os.path.join(config, "settings.json"))
+    conf_file, set_file = os.path.join(place, "guards.json"), os.path.realpath(os.path.join(config, filename))
     conf = load(conf_file, {})
     on = [g for g in GUARDS if g in conf.get("on", [])]
 
@@ -390,7 +535,7 @@ def main(argv):
 
     try:
         text = ""
-        if os.path.lexists(os.path.join(config, "settings.json")):
+        if os.path.lexists(os.path.join(config, filename)):
             with open(set_file, encoding="utf-8") as f:  # strict: a file read badly must not be written back
                 text = f.read()
         settings = strict(text)
@@ -403,17 +548,23 @@ def main(argv):
     live = plugged(settings)
     if settings.get("disableAllHooks"):
         print("careful: settings.json has disableAllHooks, so no guard can run until it is removed")
+    if hooks_off(toml):
+        print("careful: config.toml has hooks = false, so no guard can run until it is removed")
+    if re.search(r"^\s*(\[\[?hooks\.(?!state)|hooks\.(?!state)\w+\s*=)", toml, re.M):
+        print("for info: config.toml holds hooks too; Codex runs both, with a warning when it starts")
     for old in ("size-alarm", "old-notes."):
         if any(old in str(e.get("command", "")) for groups in hooks.values() for g in groups for e in g.get("hooks", [])):
-            print(f"careful: an earlier alarm ({old.rstrip('.')}) is still in settings.json and would say the same thing twice; "
+            print(f"careful: an earlier alarm ({old.rstrip('.')}) is still in {filename} and would say the same thing twice; "
                   "offer to remove it")
 
     if a.action == "status":
         for g, what in GUARDS.items():
             print(f"{'on ' if g in on and live else 'off'} {g}: {what}")
         if on and not live:
-            print("installed but not in settings.json: after the person's yes, run \"on\" again")
-        old = outdated(config)
+            print(f"installed but not in {filename}: after the person's yes, run \"on\" again")
+        if a.ai == "codex" and on and live:
+            print("Codex runs them only once approved: typing /hooks in Codex (app: Settings > Hooks) shows it")
+        old = outdated(config, a.ai)
         if old:
             print(f"the installed copy is older than this skill; to refresh it: {old}")
         return 0
@@ -443,7 +594,7 @@ def main(argv):
         for key in ("global_alarm", "file_alarm", "days", "every"):
             if getattr(a, key) is not None:
                 conf[key] = getattr(a, key)
-        save(conf_file, {**conf, "on": want})
+        save(conf_file, {**conf, "ai": a.ai, "on": want})
     if new != settings:
         if text:
             backup, n = f"{set_file}.{time.strftime('%Y-%m-%d-%H%M%S')}.bak", 1
@@ -454,6 +605,8 @@ def main(argv):
             print(f"backup: {backup}")
         save(set_file, new, like=set_file if text else None)
     print(f"done: {len(want)} guard(s) on. They work from the next conversation; \"off\" removes them.")
+    if a.ai == "codex" and want and new != settings:
+        print("Codex skips them until the person approves them: in Codex type /hooks (app: Settings > Hooks), read them, trust them.")
     return 0
 
 

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Test the guards (guards.py) end to end before they are turned on for real.
 
-  python3 hook_check.py [--guards FILE]     FILE: another copy of guards.py to test (default: the one next to this file)
+  python3 hook_check.py [--ai claude|codex] [--guards FILE] [--only CASE]
+                                            FILE: another copy of guards.py to test (default: the one next to this file)
 
 Builds a fake home in a temp folder, turns the guards on there, then runs the exact commands written in its
-settings.json with the JSON Claude Code would send. Exit 0 = every case passed. Standard library only.
+settings.json (Codex: hooks.json) with the JSON Claude Code or Codex would send. Exit 0 = every case passed. Standard library only.
 Never touches the real home folder.
 """
+import argparse
 import json
 import os
 import shutil
@@ -31,20 +33,22 @@ def write(path, text, age_days=0):
 
 
 class Fake:
-    """A fake home with the guards on, and the events Claude Code would send."""
+    """A fake home with the guards on, and the events the AI would send."""
 
-    def __init__(self, home, guards):
-        self.home, self.config = home, f"{home}/.claude"
+    def __init__(self, home, guards, ai):
+        self.home, self.ai, self.config = home, ai, f"{home}/.{ai}"
+        self.rules = f"{self.config}/{'CLAUDE.md' if ai == 'claude' else 'AGENTS.md'}"
+        settings = f"{self.config}/{'settings.json' if ai == 'claude' else 'hooks.json'}"
         self.shop = f"{home}/Projects/My shop"
-        self.env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": home, "USERPROFILE": home}
+        self.env = {**{k: v for k, v in os.environ.items() if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")}, "HOME": home, "USERPROFILE": home}
         self.slow, self.n = 0, 0
         write(f"{self.shop}/PROGRESS.md", NOTE)
-        write(f"{self.config}/settings.json", '{"model": "opus"}\n')
-        r = subprocess.run([sys.executable, guards, "on", "--yes", "--config", self.config],
+        write(settings, '{"model": "opus"}\n' if ai == "claude" else "{}")
+        r = subprocess.run([sys.executable, guards, "on", "--yes", "--ai", ai, "--config", self.config],
                            capture_output=True, text=True, env=self.env)
         if r.returncode:
             sys.exit("could not turn the guards on in the fake home:\n" + r.stdout + r.stderr)
-        with open(f"{self.config}/settings.json", encoding="utf-8") as f:
+        with open(settings, encoding="utf-8") as f:
             self.hooks = json.load(f)["hooks"]
 
     def send(self, event, raw=None, **fields):
@@ -66,13 +70,27 @@ class Fake:
         assert len(said.encode()) <= 1000, f"message of {len(said.encode())} bytes, over 1000"
         return said
 
+    def patch(self, event, *parts, **more):
+        """Codex: one patch, maybe several files."""
+        text = "\n".join(["*** Begin Patch", *parts, "*** End Patch"])
+        return self.send(event, tool_name="apply_patch", tool_input={"command": text}, **more)
+
     def tool(self, event, path, content=None, old=None, new=None, **more):
+        if self.ai == "codex":
+            path = os.path.relpath(path, self.shop)  # as Codex writes them
+            if old is None:
+                return self.patch(event, f"*** Add File: {path}", *signed("+", content), **more)
+            return self.patch(event, f"*** Update File: {path}", "@@", *signed("-", old), *signed("+", new), **more)
         given = {"file_path": path, "content": content} if old is None else {"file_path": path, "old_string": old, "new_string": new}
         return self.send(event, tool_name="Write" if old is None else "Edit", tool_input=given, **more)
 
     def new_session(self):
         self.n += 1
         return f"session-{self.n}"
+
+
+def signed(sign, text):
+    return [sign + x for x in (text or "").splitlines()]
 
 
 def must(text, *words):
@@ -86,12 +104,15 @@ def silent(text):
 
 def size(f):
     line = "- a line of notes, nothing special here\n"
-    for path, big, small in ((f"{f.shop}/CLAUDE.md", 6500, 5500), (f"{f.config}/CLAUDE.md", 4300, 3800),
+    for path, big, small in ((f"{f.shop}/CLAUDE.md", 6500, 5500), (f.rules, 4300, 3800),
                              (f"{f.shop}/ref/prices.md", 6500, 5500)):
         write(path, line * (big // len(line)))
         must(f.tool("PostToolUse", path), "over its alarm", path)
         write(path, "<!-- " + "never seen by Claude " * 200 + "-->\n" + line * (small // len(line)))
         silent(f.tool("PostToolUse", path))
+    other = f"{f.config}/{'AGENTS.md' if f.ai == 'claude' else 'CLAUDE.md'}"  # not read by this AI in every project
+    write(other, line * (5100 // len(line)))
+    silent(f.tool("PostToolUse", other))
     for path in (f"{f.shop}/story.md", f"{f.config}/plugins/x/skills/y/SKILL.md"):
         write(path, line * 400)
         silent(f.tool("PostToolUse", path))
@@ -107,12 +128,15 @@ def secret(f):
         for name in files:
             assert SECRET[10:] not in open(os.path.join(d, name), encoding="utf-8").read(), f"the secret is kept in {name}"
     silent(f.tool("PreToolUse", note, old="- home page online", new="- home page online\n- " + SECRET, session_id=s))
-    must(f.tool("PreToolUse", f"{f.config}/CLAUDE.md", "# Rules\n" + SECRET, session_id=s), "password or a key")
+    must(f.tool("PreToolUse", f.rules, "# Rules\n" + SECRET, session_id=s), "password or a key")
     silent(f.tool("PreToolUse", note, old="- home page online", new="- Password: in the password manager", session_id=s))
     silent(f.tool("PreToolUse", f"{f.shop}/config.py", SECRET, session_id=s))
     must(f.tool("PreToolUse", note, old="- home page online", new="- " + SECRET, session_id=s), "password or a key")  # a clean write came between
     must(f.tool("PreToolUse", f"{f.config}/projects/x/memory/MEMORY.md", SECRET, session_id=s), "password or a key")
     must(f.tool("PreToolUse", f"{f.shop}/notes/todo.md", SECRET, session_id=s), "password or a key")
+    theirs, mine = f"{f.config}/plugins/x/notes.md", f"{f.shop}/plugins/cart/notes.md"
+    silent(f.tool("PreToolUse", theirs, SECRET, session_id=s))  # a plugin of the AI, not a note
+    must(f.tool("PreToolUse", mine, SECRET, session_id=s), "password or a key")  # a project's own folder named plugins
     write(f"{f.shop}/ref/old.md", SECRET + "\n- a\n")  # already there: not this write's doing (the audit says it)
     silent(f.tool("PreToolUse", f"{f.shop}/ref/old.md", old="- a", new="- b", session_id=s))
 
@@ -202,36 +226,106 @@ def monthly(f):
     silent(f.send("SessionStart"))
 
 
+def patches(f):
+    """Codex only: several files in one patch, a note removed, moved, a hunk found by its heading."""
+    note, s = f"{f.shop}/PROGRESS.md", f.new_session()
+    both = ("*** Update File: PROGRESS.md", "@@ ## Where we are", " - home page online", "+- " + SECRET,
+            "*** Add File: ref/box.md", "+# Box", "+" + SECRET, "*** Add File: page.html", "+" + SECRET)
+    told = f.patch("PreToolUse", *both, session_id=s)
+    must(told, "PROGRESS.md, line 5", "box.md, line 2")
+    assert "page.html" not in told, "only notes are read"
+    silent(f.patch("PreToolUse", *both, session_id=s))  # one refusal for the whole patch
+    must(f.patch("PreToolUse", *both[:4], session_id=s), "line 5")
+    must(f.patch("PreToolUse", *both, session_id=s), "box.md")  # a second note, not said yet
+    silent(f.patch("PreToolUse", *both, session_id=s))
+    s = f.new_session()
+    must(f.patch("PreToolUse", "*** Delete File: PROGRESS.md", session_id=s), "would be gone")
+    silent(f.patch("PreToolUse", "*** Delete File: PROGRESS.md", session_id=s))
+    move = ("*** Update File: PROGRESS.md", "*** Move to: ref/shop.md", "@@")
+    silent(f.patch("PreToolUse", *move, "-- home page online", "+- home page live", session_id=s))  # moved, not erased
+    silent(f.patch("PreToolUse", *move, "*** Add File: PROGRESS.md", "+# Shop", "+- new page", session_id=s))
+    must(f.patch("PreToolUse", *move, *signed("-", NOTE), "+# Shop", session_id=s), "PROGRESS.md: ", "would be gone")
+    must(f.patch("PreToolUse", *move, "+" + SECRET, session_id=f.new_session()), "shop.md, line")
+    write(f"{f.shop}/ref/old.md", SECRET + "\n- a\n")
+    silent(f.patch("PreToolUse", "*** Update File: ref/old.md", "*** Move to: ref/new.md", "@@", "-- a", "+- b", session_id=s))
+    write(f"{f.shop}/INDEX.md", NOTE.replace("shop", "index"))
+    must(f.patch("PreToolUse", "*** Update File: ref/old.md", "*** Move to: INDEX.md", "@@", "-- a", "+- b", session_id=s), "would be gone")
+    os.remove(f"{f.shop}/INDEX.md")
+    gone = "*** Delete File: PROGRESS.md"  # moved by hand: written elsewhere by the same patch
+    silent(f.patch("PreToolUse", "*** Add File: ref/shop.md", *signed("+", NOTE), gone, session_id=f.new_session()))
+    silent(f.patch("PreToolUse", gone, "*** Add File: ref/shop.md", *signed("+", NOTE), session_id=f.new_session()))
+    must(f.patch("PreToolUse", gone, "*** Add File: ref/shop.md", *signed("+", NOTE[:60]), session_id=f.new_session()), "would be gone")
+    silent(f.patch("PreToolUse", "*** Delete File: ref/old.md", "*** Add File: ref/new.md", "+" + SECRET, session_id=f.new_session()))
+    must(f.patch("PreToolUse", "*** Update File: ref/old.md", "@@", " - a", "*** Add File: ref/new.md", "+" + SECRET, session_id=f.new_session()), "new.md")
+    write(f"{f.shop}/access.txt", SECRET + "\n- a\n")
+    must(f.patch("PreToolUse", "*** Update File: access.txt", "*** Move to: access.md", "@@", "-- a", "+- b", session_id=f.new_session()), "access.md, line 1")
+    curly = "".join(f"- the shop\u2019s page\u00a0{i}\n" for i in range(12))
+    write(note, curly)  # Codex finds these lines even when it writes them with plain quotes and spaces
+    must(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@", *signed("-", curly.replace("\u2019", "'").replace("\u00a0", " ")), "+# Shop",
+                 session_id=f.new_session()), "would be gone")
+    write(note, curly + SECRET.replace(" ", "\u00a0") + "\n- a\n")  # quoted with plain ones around a small change: nothing lost, nothing new
+    silent(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@", *signed(" ", curly.replace("\u2019", "'").replace("\u00a0", " ") + SECRET),
+                   "-- a", "+- b", session_id=f.new_session()))
+    write(note, NOTE)
+    tasks = NOTE[NOTE.index("- [ ]"):]
+    silent(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@", *signed("-", tasks), "*** Add File: ref/done.md",
+                   *signed("+", tasks.replace("[ ]", "[x]")), session_id=f.new_session()))  # done and filed elsewhere
+    silent(f.patch("PreToolUse", gone, "*** Add File: ref/shop.md", *signed("+", NOTE.replace("# Shop\n", "", 1)), session_id=f.new_session()))  # merged, its title gone
+    s = f.new_session()
+    write(note, NOTE + "\n## Later\n- home page online\n")
+    must(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@ ## Later", "+" + SECRET, session_id=s), "line 18")
+    must(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@", "-not in the note", "+" + SECRET, session_id=f.new_session()), "password")
+    silent(f.patch("PreToolUse", "*** Update File: PROGRESS.md", "@@", " # Shop", "", "-## Where we are", "+## Where it is",
+                   "@@", "-- [ ] task number 2 for the shop", "+- [x] task number 2 for the shop", "*** End of File", session_id=s))
+    write(f"{f.shop}/ref/a.md", "- a line of notes, nothing special here\n" * 200)
+    must(f.patch("PostToolUse", "*** Update File: page.html", "@@", "+x", "*** Update File: ref/a.md", "@@", "+x"), "ref/a.md is now")
+    s = f.new_session()
+    f.patch("PostToolUse", *(x for i in range(5) for x in (f"*** Add File: p{i}.html", "+x")), session_id=s)
+    must(f.send("Stop", session_id=s, stop_hook_active=False), "PROGRESS.md")
+    pages, notes = [x for i in range(5) for x in (f"*** Add File: p{i}.html", "+x")], ["*** Update File: PROGRESS.md", "@@", "+x"]
+    for parts in (pages + notes, notes + pages):  # the notes are up to date wherever they stand in the patch
+        f.patch("PostToolUse", *parts, session_id=s)
+        silent(f.send("Stop", session_id=s, stop_hook_active=False))
+    f.patch("PostToolUse", *(x for i in range(3) for x in (f"*** Update File: p{i}.html", f"*** Move to: q{i}.html")), session_id=s)
+    silent(f.send("Stop", session_id=s, stop_hook_active=False))  # three files moved are three files
+    write(f"{f.shop}/big.js", "".join(f"let a{i} = {i}\n" for i in range(30000)))
+    f.patch("PostToolUse", "*** Update File: big.js", *(x for i in range(200) for x in ("@@", f"-gone {i}", " gone too", f"+new {i}")))
+
+
 def broken_input(f):
     for event in f.hooks:
-        for raw in ("not json {", "[]", "{}", json.dumps({"hook_event_name": event, "tool_input": None})):
+        for raw in ("not json {", "[]", "{}", json.dumps({"hook_event_name": event, "tool_input": None}),
+                    json.dumps({"hook_event_name": event, "tool_name": "apply_patch", "tool_input": {"command": "*** Add"}})):
             silent(f.send(event, raw=raw))
 
 
 CASES = {"size": size, "secret": secret, "rewrite": rewrite, "old-notes": old_notes, "save": save, "monthly": monthly,
-         "broken input never blocks Claude": broken_input}
+         "broken input never blocks the AI": broken_input}
 
 
 def main(argv):
-    guards = os.path.join(HERE, "guards.py")
-    if argv[:1] == ["--guards"] and len(argv) == 2:
-        guards = os.path.abspath(argv[1])
-    elif argv:
-        sys.exit(__doc__)
-    fails = 0
-    for name, case in CASES.items():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ai", choices=("claude", "codex"), default="claude")
+    ap.add_argument("--guards", default=os.path.join(HERE, "guards.py"))
+    ap.add_argument("--only", choices=(*CASES, "patches"))
+    a = ap.parse_args(argv)
+    guards, fails = os.path.abspath(a.guards), 0
+    cases = {**CASES, "patches": patches} if a.ai == "codex" else CASES
+    if a.only:
+        cases = {a.only: cases[a.only]}
+    for name, case in cases.items():
         home = os.path.realpath(tempfile.mkdtemp())
         try:
-            f = Fake(home, guards)
+            f = Fake(home, guards, a.ai)
             case(f)
-            assert f.slow < 2, f"took {f.slow:.1f} s, a guard must answer in under 2 s"
+            assert f.slow < 5, f"took {f.slow:.1f} s, too close to the 10 s after which it is cut off (computer very busy? try again)"
             print(f"ok   {name}")
         except (AssertionError, KeyError, ValueError, subprocess.TimeoutExpired) as e:
             fails += 1
             print(f"FAIL {name}\n     - {e}")
         finally:
             shutil.rmtree(home, ignore_errors=True)
-    print(f"\n{len(CASES) - fails}/{len(CASES)} guards passed")
+    print(f"\n{len(cases) - fails}/{len(cases)} guards passed")
     return 1 if fails else 0
 
 

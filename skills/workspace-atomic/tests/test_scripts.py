@@ -1077,19 +1077,88 @@ class FakeHome(unittest.TestCase):
         good = read(f"{ROOT}/scripts/guards.py")
         for guard, old, new in (
                 ("size", "if size > alarm:", "if size > alarm * 10:"),
-                ("secret", "x.strip() not in old and has_secret(x)", "x.strip() in old and has_secret(x)"),
+                ("secret", "plain(x) not in old and has_secret(x)", "plain(x) in old and has_secret(x)"),
                 ("rewrite", "len(lost) >= 12 or", "len(lost) >= 1 or"),
                 ("old-notes", 'age > conf["days"]', 'age > conf["days"] * 10'),
                 ("save", "not updated_since(note, seen", "updated_since(note, seen"),
                 ("monthly", "if last is None or time.time()", "if last is None and time.time()"),
-                ("broken input", "        except Exception:  # a guard", "        except KeyError:  # a guard")):
+                ("broken input never blocks the AI", "        except Exception:  # a guard", "        except KeyError:  # a guard")):
             self.assertEqual(good.count(old), 1, old)
             d = f"{self.home}/broken-{guard}"
             shutil.copytree(f"{ROOT}/scripts", d, ignore=shutil.ignore_patterns("__pycache__"))
             write(f"{d}/guards.py", good.replace(old, new))
-            code, out = run(check, "--guards", f"{d}/guards.py")
+            code, out = run(check, "--only", guard, "--guards", f"{d}/guards.py")
             self.assertEqual(code, 1, f"{guard}: {out}")
             self.assertIn(f"FAIL {guard}", out)
+
+    # 1.5: guards in Codex
+    def test_codex_guards_work(self):
+        check = os.path.join(ROOT, "scripts", "hook_check.py")
+        code, out = run(check, "--ai", "codex")
+        self.assertEqual(code, 0, out)
+        self.assertIn("8/8 guards passed", out)
+
+    def test_codex_check_can_fail(self):
+        check = os.path.join(ROOT, "scripts", "hook_check.py")
+        good = read(f"{ROOT}/scripts/guards.py")
+        for i, (old, new) in enumerate((
+                ("os.path.normpath(os.path.join(cwd, head[2].strip()))", "head[2].strip()"),
+                ('if plain(text[i]) == plain(anchor)', 'if text[i] == "never"'),
+                ("ok = all(again", "ok = any(again"),
+                ("key=lambda p: os.path.basename(p) in SAVED_IN)", "key=lambda p: 0)"),
+                ("(had(target), before)", "(had(target), '')"),
+                ("str.strip, plain)", "str.strip)"),
+                ("kept, old = {*has, *elsewhere}", "kept, old = {*has}"),
+                ("            moved.add(path)\n", ""))):
+            self.assertEqual(good.count(old), 1, old)
+            d = f"{self.home}/broken-{i}"
+            shutil.copytree(f"{ROOT}/scripts", d, ignore=shutil.ignore_patterns("__pycache__"))
+            write(f"{d}/guards.py", good.replace(old, new))
+            code, out = run(check, "--ai", "codex", "--only", "patches", "--guards", f"{d}/guards.py")
+            self.assertEqual(code, 1, f"{old}: {out}")
+            self.assertIn("FAIL patches", out)
+
+    def test_codex_guards_on_off(self):
+        """hooks.json only: config.toml never touched, the person told to approve, Claude's settings left alone."""
+        config = f"{self.home}/.codex"
+        guards = os.path.join(ROOT, "scripts", "guards.py")
+
+        def codex(*args):
+            return run(guards, *args, "--ai", "codex", "--config", config)
+        toml = 'model = "x"\n[hooks.state."a"]\ntrusted_hash = "1"\n'
+        write(f"{config}/config.toml", toml)
+        code, out = run(guards, "on", "--yes", "--config", config)  # forgot --ai codex
+        self.assertEqual(code, 2, out)
+        self.assertEqual(os.listdir(config), ["config.toml"])
+        os.makedirs(f"{self.home}/dot")
+        os.rename(config, f"{self.home}/dot/codex")
+        os.symlink(f"{self.home}/dot/codex", config)
+        code, out = run(guards, "on", "--yes", "--config", config, env={"HOME": self.home})
+        self.assertEqual((code, os.listdir(config)), (2, ["config.toml"]), out)
+        os.remove(config)
+        os.rename(f"{self.home}/dot/codex", config)
+        code, out = codex("on", "size")
+        self.assertIn("Nothing changed yet", out)
+        self.assertNotIn("for info", out)
+        self.assertEqual(os.listdir(config), ["config.toml"])
+        code, out = codex("on", "size", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertIn("/hooks", out)
+        self.assertEqual(list(json.loads(read(f"{config}/hooks.json"))["hooks"]), ["PostToolUse"])
+        self.assertIn(".codex/hooks/workspace-atomic/guards.py", read(f"{config}/hooks.json"))
+        self.assertIn("on  size", codex("status")[1])
+        copy = f"{config}/hooks/workspace-atomic/audit.py"
+        write(copy, read(copy) + "# older\n")
+        self.assertIn(f'guards.py on size --yes --ai codex --config "{os.path.realpath(config)}"', codex("status")[1])
+        codex("off", "--yes")
+        self.assertEqual(json.loads(read(f"{config}/hooks.json")), {"hooks": {}})
+        self.assertEqual(read(f"{config}/config.toml"), toml)
+        for text, off in (("[mcp_servers.x]\nhooks = false\n", False), ("features = { hooks = false }\n", True),
+                          ("features.hooks = false\n", True), ("[features]\n\"hooks\" = false\n", True), ("[features]\nhooks = false\n[[hooks.Stop]]\n", True)):
+            write(f"{config}/config.toml", text)
+            out = codex("on")[1]
+            self.assertEqual("has hooks = false" in out, off, text)
+        self.assertIn("for info", out)
 
     def guards(self, *args):
         return run(os.path.join(ROOT, "scripts", "guards.py"), *args, "--config", f"{self.home}/.claude")
@@ -1123,7 +1192,7 @@ class FakeHome(unittest.TestCase):
         self.assertIn("on  secret", out)
         self.assertIn("off save", out)
         self.assertEqual(json.loads(read(f"{self.home}/.claude/hooks/workspace-atomic/guards.json")),
-                         {"global_alarm": 6000, "on": ["size", "secret"]})
+                         {"ai": "claude", "global_alarm": 6000, "on": ["size", "secret"]})
         self.guards("off", "size", "--yes")
         self.assertNotIn("PostToolUse", json.loads(read(f))["hooks"])
         self.guards("off", "--yes")
