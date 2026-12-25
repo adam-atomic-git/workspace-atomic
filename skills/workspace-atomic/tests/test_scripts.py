@@ -1298,10 +1298,12 @@ class FakeHome(unittest.TestCase):
         import guards
         for ai in ("claude", "codex"):
             for python, want in ((sys.executable, None), ("C:\\gone\\python.exe", "C:\\gone\\python.exe")):
-                program = "C:\\x\\hooks\\workspace-atomic\\guards.py"
+                program = f"{self.home}/hooks/workspace-atomic/guards.py"
+                write(program, "")
                 entry = {"command": python, "args": ["-I", "-c", guards.START, program, "run"]} if ai == "claude" else {"command": f'cmd /d /c if exist "{program}" call "{python}" "{program}" run'}
-                self.assertEqual(guards.lost_python({"hooks": {"Stop": [{"hooks": [entry, {"command": "theirs.exe", "args": []}]}]}}), want)
-        self.assertIsNone(guards.lost_python({"hooks": {"Stop": [{"hooks": [{"command": 'python3 "/x/hooks/workspace-atomic/guards.py" run'}]}]}}))
+                self.assertEqual(guards.missing({"hooks": {"Stop": [{"hooks": [entry, {"command": "theirs.exe", "args": []}]}]}}), want)
+        gone = "/x/hooks/workspace-atomic/guards.py"  # 1.5.0 line, or settings copied from another computer
+        self.assertEqual(guards.missing({"hooks": {"Stop": [{"hooks": [{"command": f'python3 "{gone}" run'}]}]}}), gone)
 
     def test_guards_program_gone_and_settings_with_an_invisible_mark(self):
         guards, config = os.path.join(ROOT, "scripts", "guards.py"), os.path.join(self.home, ".claude")
@@ -1314,6 +1316,14 @@ class FakeHome(unittest.TestCase):
         code, out = run(guards, "status", "--config", config)
         self.assertIn("the guards cannot start", out)
         self.assertNotIn("None", out)
+        code, out = run(AUDIT, "--config", config)
+        self.assertIn("can no longer start", out)
+        run(guards, "on", "size", "--yes", "--config", config)
+        with open(f"{config}/settings.json", encoding="utf-8") as f:
+            text = f.read()
+        write(f"{config}/settings.json", text.replace("hooks/workspace-atomic", "elsewhere/hooks/workspace-atomic"))  # another home
+        code, out = run(guards, "status", "--config", config)
+        self.assertIn("not on this computer; to repair them: guards.py on size --yes", out)
 
     # 1.3: false secret alerts, other AIs
     def test_secret_lines(self):

@@ -102,7 +102,10 @@ def python_typed():
     if os.name != "nt":
         return "python3"
     found = shutil.which("python")  # may be a shortcut to the Microsoft Store, or another one
-    return "python" if found and os.path.realpath(found) == os.path.realpath(sys.executable) else f'"{slashes(sys.executable)}"'
+    if found and os.path.realpath(found) == os.path.realpath(sys.executable):
+        return "python"
+    path = slashes(sys.executable)
+    return path if re.fullmatch(r"[\w:/.-]+", path) else f'"{path}"'
 
 
 def slashes(path):
@@ -319,7 +322,7 @@ def before_write(ev, conf):
         if why:
             out.append(f"{named[0]}: {why}. Another conversation may have written them. Read the note again, then change only your "
                        f"own lines. If the person asked for this rewrite: keep a copy ({python_typed()} \"{slashes(HERE)}/migrate.py\" keep "
-                       "<the note>), then try again, it will pass.")
+                       f"<the note>{', in PowerShell with & in front' if python_typed()[0] == chr(34) else ''}), then try again, it will pass.")
     if not found or may_pass(ev.get("session_id"), found):
         return None
     return "\n".join(out)
@@ -448,13 +451,18 @@ def call(program, ai):
     return {"command": f'cmd /d /c if exist "{program}" call "{python}" "{program}" run'}
 
 
-def lost_python(settings):
-    """Windows: the Python our lines start, when it is no longer there (updated, removed); else None."""
+def missing(settings):
+    """The first program our lines start that is not on this computer (removed, or settings from another one); else None."""
     for groups in settings.get("hooks", {}).values():
         for e in (e for g in groups for e in g.get("hooks", []) if ours(e)):
-            named = e["command"] if e.get("args") else (re.search(r'call "([^"]+)"', e["command"]) or [None, None])[1]
-            if named and not os.path.exists(named):
-                return named
+            line = str(e.get("command", ""))
+            if e.get("args"):  # Claude Code on Windows
+                python, words = [line], [str(x) for x in e["args"]]
+            else:
+                python, words = re.findall(r'call "([^"]+)"', line), re.findall(r'"([^"]+)"', line)
+            for x in python + [w for w in words if MARK in slashes(w)]:
+                if not os.path.exists(x):
+                    return x
     return None
 
 
@@ -507,16 +515,17 @@ def plugged(settings):
 
 
 def outdated(config, ai="claude"):
-    """The command that repairs the guards on, when their copy is not the one of this skill or their Python is gone; else None."""
+    """The command that repairs the guards on, when their copy is not the one of this skill or what they start is gone; else None."""
     place = os.path.join(config, "hooks", "workspace-atomic")
     current = HERE == os.path.realpath(place) or all(same(os.path.join(HERE, f), os.path.join(place, f)) for f in FILES)
     try:
         on, settings = load(os.path.join(place, "guards.json"), {}).get("on", []), load(os.path.join(config, AIS[ai][2]), {})
-        if not on or not plugged(settings) or (current and not lost_python(settings)):
+        lost = missing(settings)
+        if not plugged(settings) or not lost and (current or not on):
             return None  # lines taken out by hand: turning on again needs a new yes
     except (AttributeError, TypeError):
         return None
-    return f'guards.py on {" ".join(on)} --yes{"" if ai == "claude" else f" --ai {ai}"} --config "{config}"'
+    return f'guards.py on {" ".join(on) or "<the guards they want>"} --yes{"" if ai == "claude" else f" --ai {ai}"} --config "{config}"'
 
 
 def hooks_off(toml):
@@ -603,11 +612,9 @@ def main(argv):
             print(f"installed but not in {filename}: after the person's yes, run \"on\" again")
         if a.ai == "codex" and on and live:
             print("Codex runs them only once approved: typing /hooks in Codex (app: Settings > Hooks) shows it")
-        program = os.path.join(place, "guards.py")
-        gone = lost_python(settings) or (live and not os.path.isfile(program) and program)
+        gone = missing(settings)
         if gone:
-            print(f"careful: the guards cannot start, {gone} is no longer there; to repair them: "
-                  + (outdated(config, a.ai) or "after the person's yes, run \"on\" again with the guards they want"))
+            print(f"careful: the guards cannot start, {gone} is not on this computer; to repair them: {outdated(config, a.ai)}")
         old = not gone and outdated(config, a.ai)
         if old:
             print(f"the installed copy is older than this skill; to refresh it: {old}")

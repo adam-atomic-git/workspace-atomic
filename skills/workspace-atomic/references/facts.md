@@ -50,3 +50,4 @@ Source pages show no date: the date is when they were read.
 | Windows, Claude Code hooks: a `command` alone goes through Git Bash, or PowerShell when Git Bash is missing; with `args` too, the program starts directly and must be a real `.exe`. Git for Windows is optional. | code.claude.com/docs/en/hooks | 25/12/2026 |
 | Windows, Codex hooks: the line goes through `cmd /C` or PowerShell, so it must be valid in both. | openai/codex source, rust-v0.180.0 | 25/12/2026 |
 | Windows, Python: the "Python install manager" gives `python` and `py`; `python3` there only helps Mac and Linux habits and is not recommended. | docs.python.org/3/using/windows.html | 25/12/2026 |
+| A hook whose Python program is missing exits with 2, read as a refusal: Claude Code could no longer write, Codex never stopped (1.5.0 guards, folder deleted). The start line now checks that the program is there. | local test, Claude Code 2.1.355, Codex 0.177.4 | 25/12/2026 |
