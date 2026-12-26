@@ -575,6 +575,22 @@ class FakeHome(unittest.TestCase):
             self.assertIn(want, out)
 
 
+    def test_audit_titled_links(self):
+        r = self.root
+        write(f"{r}/INDEX.md", "| [A](Clients/A/CLAUDE.md) |")
+        write(f"{r}/Clients/A/PROGRESS.md", "- [ ] open\n")
+        write(f"{r}/Clients/A/ok.md", "ok\n")
+        write(f"{r}/Clients/A/CLAUDE.md",
+              "# A\n[menu](menu.md \"Our menu\")\n[single](single.md 'One')\n"
+              "[paren](paren.md (Two))\n[angle](<my menu.md> \"Three\")\n"
+              "[ok](ok.md \"Fine\")\n")
+        code, out = run(AUDIT, r)
+        self.assertEqual(code, 1, out)
+        for want in ("dead link -> menu.md", "dead link -> single.md",
+                     "dead link -> paren.md", "dead link -> my menu.md"):
+            self.assertIn(want, out)
+        self.assertNotIn("dead link -> ok.md", out)
+
     # v0.2: everything that must not break or move
     def test_audit_index_below_root(self):
         # audit run on the home folder: INDEX.md sits in the projects folder, not at the root
