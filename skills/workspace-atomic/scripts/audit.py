@@ -27,6 +27,7 @@ import os
 import re
 import sys
 import unicodedata
+import urllib.parse
 
 MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "PROGRESS.md", "INDEX.md"}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
@@ -501,7 +502,7 @@ def audit(root, cdir=None, not_projects=()):
             target = shown.split("#")[0]
             if not target or re.match(r"^[a-z]+:", target, re.I):
                 continue
-            path = os.path.normpath(os.path.join(os.path.dirname(p), target.replace("%20", " ")))
+            path = os.path.normpath(os.path.join(os.path.dirname(p), urllib.parse.unquote(target)))
             if not os.path.exists(path):
                 err(f"{rel}: dead link -> {shown}")
         if "CLAUDE.md" in known_as and never_filled(text):
