@@ -427,6 +427,16 @@ class FakeHome(unittest.TestCase):
         self.assertIn("same line in 2 files", out)
         self.assertIn("ignored by Claude", out)
 
+    def test_audit_encoded_link_targets(self):
+        r = self.root
+        write(f"{r}/shop/été.md", "# Été\n")
+        write(f"{r}/shop/my notes.md", "# Notes\n")
+        write(f"{r}/shop/CLAUDE.md", "# Shop\n**Purpose**: sell bread\n"
+                   "See [summer](%C3%A9t%C3%A9.md), [notes](my%20notes.md) and [gone](caf%C3%A9.md).\n")
+        code, out = run(AUDIT, r)
+        self.assertEqual(out.count("dead link"), 1, out)
+        self.assertIn("dead link -> caf%C3%A9.md", out)
+
     def test_audit_link_to_a_note_outside(self):
         """The real file is out of the audited folder: read through the link, once."""
         h, r = self.home, self.root
