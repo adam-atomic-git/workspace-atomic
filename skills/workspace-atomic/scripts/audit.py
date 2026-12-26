@@ -32,6 +32,8 @@ MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "PROGRESS.md
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
         ".context-ladder"}
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)")
+# a link shown as an example: in a block fenced with ``` (closed or not), or between single backticks
+SHOWN_AS_CODE = re.compile(r"^[ \t]*```[^`\n]*$.*?(?:^[ \t]*```[ \t]*$|\Z)|(?<!`)`[^`\n]+`(?!`)", re.M | re.S)
 PLACEHOLDER = re.compile(r"\{\{[^}]+\}\}")
 WIKI = re.compile(r"\[\[[^\]]+\]\]")
 DONE = re.compile(r"^\s*[-*] \[[xX]\]")
@@ -496,7 +498,7 @@ def audit(root, cdir=None, not_projects=()):
                     # a ref/ path may be an example or another project's: to check, not surely wrong
                     (note if re.match("ref/", shown.strip(), re.I) else warn)(
                         f"{rel}:{i}: path that does not exist -> {shown}")
-        for m in LINK.finditer(text):
+        for m in LINK.finditer(SHOWN_AS_CODE.sub("", text)):
             shown = m.group(1) or m.group(2)
             target = shown.split("#")[0]
             if not target or re.match(r"^[a-z]+:", target, re.I):
