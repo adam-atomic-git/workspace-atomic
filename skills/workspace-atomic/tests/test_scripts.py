@@ -461,6 +461,19 @@ class FakeHome(unittest.TestCase):
         self.assertNotIn("my-skill/templates", out)
         self.assertIn("shop/templates/CLAUDE.md: template placeholder", out)
 
+    def test_audit_ignores_links_shown_as_code(self):
+        note = f"{self.root}/Shop/CLAUDE.md"
+        write(note, "# Shop\nWrite links like `[menu](menu.md)`.\n```\n[menu](menu.md)\n```\n"
+                    "  ```markdown\n  [menu](menu.md)\n  ```\n")
+        code, out = run(AUDIT, self.root)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("dead link", out)
+        write(note, "# Shop\n`code` [menu](menu.md) `code`\n```\nx\n```\n[`bar`](bar.md)\n")
+        code, out = run(AUDIT, self.root)
+        self.assertEqual(code, 1, out)
+        self.assertIn("dead link -> menu.md", out)
+        self.assertIn("dead link -> bar.md", out)
+
     def test_audit_path_that_does_not_exist(self):
         h, r = self.home, self.root
         write(f"{h}/tools/run me.sh", "x")
