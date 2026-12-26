@@ -31,7 +31,7 @@ import unicodedata
 MEMORY = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "PROGRESS.md", "INDEX.md"}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".build", "build", "dist", "DerivedData", "Pods",
         ".context-ladder"}
-LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)")
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
 PLACEHOLDER = re.compile(r"\{\{[^}]+\}\}")
 WIKI = re.compile(r"\[\[[^\]]+\]\]")
 DONE = re.compile(r"^\s*[-*] \[[xX]\]")
