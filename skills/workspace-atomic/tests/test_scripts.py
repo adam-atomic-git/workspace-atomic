@@ -67,6 +67,16 @@ def snapshot(base):
 
 
 class FakeHome(unittest.TestCase):
+    def test_finished_numbered_and_plus_tasks(self):
+        r = self.root
+        write(f"{r}/shop/CLAUDE.md", "# Shop\n**Purpose**: sell bread\n")
+        write(f"{r}/shop/PROGRESS.md", "1. [x] Order flour\n1) [X] Order yeast\n+ [x] Buy salt\n2. [ ] Paint sign\n- [ ] Open shop\n")
+        _, out = run(AUDIT, r, "--home", r)
+        for line in (1, 2, 3):
+            self.assertIn(f"PROGRESS.md:{line}: finished task still listed", out)
+        self.assertNotIn("PROGRESS.md:4: finished", out)
+        self.assertNotIn("PROGRESS.md:5: finished", out)
+
     def setUp(self):
         self.home = os.path.realpath(tempfile.mkdtemp(prefix="cl-home-"))
         h = self.home
